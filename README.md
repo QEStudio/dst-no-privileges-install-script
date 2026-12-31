@@ -1,0 +1,116 @@
+# dst-no-privileges-install-script
+
+面向 **Debian 12+ 极简容器** 的《饥荒：联机版》（Don't Starve Together）专用服务器无特权初始化脚本。
+
+脚本假设容器**只有 `/home/container` 可写**：不执行 `apt` / `dpkg --add-architecture`，不安装系统软件包，也不配置 swap、sysctl、防火墙、端口、cron 或 systemd。所有运行时文件、静态工具、SteamCMD 和 DST 服务端都安装到 `/home/container` 下。
+
+## 适用环境
+
+| 要求 | 说明 |
+| --- | --- |
+| 操作系统 | 仅支持 Debian，主版本号 `>= 12`（从 `/etc/os-release` 判断） |
+| CPU 架构 | `x86_64` |
+| 执行用户 | `root` |
+| 必需目录 | `/home/container` 存在且可写 |
+| 必需用户 | `www` 和 `container` 必须已存在 |
+| 根文件系统 | 推荐只读；脚本不会依赖写入 `/home/container` 以外的路径 |
+| 基础命令 | `tar`、`gzip`、`sha256sum`、`sha1sum`、`dpkg-deb`、`perl`（极简 Debian 容器通常自带） |
+
+## 脚本做什么
+
+1. **环境校验**：检查 root、Debian 12+、x86_64、`/home/container`、`www`/`container` 用户和基础命令。
+2. **安装静态/兼容工具**：下载并校验 `screen`、`wget`、`jq`、`curl` 到 `/home/container/bin`，在 `/home/container/{screen,wget,jq,curl}` 创建包装入口。
+   - `screen` 使用静态/旧 glibc 兼容构建，设置 `SCREENDIR=/home/container/.screen`。
+   - `wget`、`curl` 自动使用 `/home/container/ca-certificates.crt`。
+3. **准备 i386 运行库**：从 Debian 12 官方仓库下载 `.deb` 并用 `dpkg-deb -x` 解压到 `/home/container/steamcmd/i386-rootfs`，不向系统安装任何包，也不添加 i386 架构。
+4. **初始化 SteamCMD**：
+   - 下载官方 `steamcmd_linux.tar.gz` 并让新版 SteamCMD 自更新出 `linux64/steamcmd`。
+   - 通过 `LD_PRELOAD` 的 `certpreload64.so` 将 SteamCMD 硬编码的 `/etc/ssl` 读取重定向到 `/home/container/steamcmd/i386-rootfs/etc/ssl`，无需写入 `/etc`。
+   - 通过同一预加载库将 Breakpad 硬编码的 `/tmp/dumps*` 重定向到 `/home/container/.tmp/dumps*`，适配只读根文件系统。
+   - 用 `steamcmd.sh` 包装脚本运行 `linux64/steamcmd`，并同步更新 SteamCMD 的 `.installed` 清单大小/mtime/CRC32/SHA1，避免反复自更新。
+   - 执行 `./steamcmd.sh +quit` 验证 SteamCMD 可用。
+5. **安装 DST 服务端**：
+   - 使用 SteamCMD 匿名安装/更新 app `343050` 到 `/home/container/dst`。
+   - 从 Debian 12 `.deb` 解压 `libcurl-gnutls` 及其依赖到 `/home/container/dst/bin64/lib64`。
+   - 如果存在面板释放的 `/home/container/dmp_files/luajit`，生成 LuaJIT 启动包装。
+6. **修正属主**：将 `/home/container/bin`、`steamcmd`、`dst`、CA 证书和 `.screen` 交给 `container:container`。
+
+端口、启动命令、进程守护等由面板负责，本脚本不处理。
+
+## 使用方式
+
+在满足上述条件的容器内以 root 执行：
+
+```bash
+bash /path/to/install.sh
+```
+
+安装完成时输出：
+
+```text
+==>dmp@@ 安装完成 @@dmp<==
+```
+
+失败时输出：
+
+```text
+==>dmp@@ 安装失败 @@dmp<==
+```
+
+脚本可重复执行：已存在的静态工具、i386 运行库、SteamCMD 和 DST 运行库会跳过重复准备，DST 服务端会通过 SteamCMD 校验/更新。
+
+## 目录结构
+
+```text
+/ ├── install.sh                     主安装脚本
+├── bootstrap/
+│   ├── fetch-linux-amd64            静态 Go HTTPS 下载器（内置 CA）
+│   ├── fetch.go                     下载器源码
+│   └── ca-certificates.crt          下载器内置根证书
+├── lib/
+│   ├── certpreload.c                LD_PRELOAD 重定向源码
+│   └── certpreload64.so             预编译 x86_64 动态库
+├── test/
+│   └── Dockerfile                   Debian 12 测试镜像
+└── README.md
+```
+
+安装后的 `/home/container` 主要结构：
+
+```text
+/home/container/
+├── bin/                             静态工具及隐藏的真实二进制
+├── screen, wget, jq, curl           指向 bin/ 包装脚本的软链接
+├── ca-certificates.crt              从 Debian ca-certificates 包提取的 CA
+├── steamcmd/
+│   ├── steamcmd.sh                  包装脚本
+│   ├── linux64/steamcmd             SteamCMD 主体
+│   ├── i386-rootfs/                 SteamCMD 所需 i386 运行库与 CA
+│   └── certpreload64.so             /etc/ssl 与 /tmp/dumps 重定向
+├── dst/                             DST 服务端（app 343050）
+├── .screen/                         screen 会话目录
+└── .tmp/                            临时目录
+```
+
+## Docker 测试
+
+测试镜像基于 `debian:12`，创建 `container`(uid 1001) 与 `www` 用户及 `/home/container`：
+
+```bash
+cd test
+docker build -t dst-no-priv-test:debian12 .
+
+mkdir -p /tmp/dst-install/home/container
+docker run --rm --read-only \
+  -v /tmp/dst-install/home/container:/home/container \
+  -v "$PWD/..:/repo:ro" \
+  dst-no-priv-test:debian12 bash /repo/install.sh
+```
+
+`--read-only` 用于验证脚本在根文件系统不可写、仅 `/home/container` 可写的环境下也能完成安装。完整安装需要从 Steam 下载约数 GB 的 DST 服务端文件。
+
+## 注意事项
+
+- 脚本依赖 Debian 12 的软件包版本通配（如 `libc6_2.36-*`、`libstdc++6_12.*` 等）；若未来 Debian 12 仓库版本变化导致找不到匹配包，需更新 `install.sh` 中的正则。
+- 静态工具的下载地址与 SHA256 固定在 `install.sh` 顶部。
+- 不要把 SteamCMD 二进制本身打补丁来修改 `/etc/ssl` 路径，否则自更新校验会导致重复下载；本项目使用 `LD_PRELOAD` 重定向。
