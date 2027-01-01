@@ -311,8 +311,12 @@ latest_deb_name() {
         fetch_url "$DEBIAN_MIRROR/pool/main/$pool_dir/" "$index"
     fi
     local name
-    name="$(grep -oE "$regex" "$index" | sort -uV | tail -n1 || true)"
-    [[ -n "$name" ]] || die "在 Debian 仓库中找不到匹配的软件包: pool/$pool_dir $regex"
+    name="$(perl -pe 's/&#43;/+/g; s/&#x2[bB];/+/g; s/&amp;/\&/g; s/%2[bB]/+/g; s/%7[eE]/~/g' "$index" \
+        | grep -oE "$regex" | sort -uV | tail -n1 || true)"
+    if [[ -z "$name" ]]; then
+        printf '在 Debian 仓库中找不到匹配的软件包: pool/%s %s\n' "$pool_dir" "$regex" >&2
+        return 1
+    fi
     printf '%s\n' "$name"
 }
 
@@ -320,7 +324,10 @@ latest_deb_name() {
 download_deb() {
     local pool_dir="$1" regex="$2"
     local name
-    name="$(latest_deb_name "$pool_dir" "$regex")"
+    if ! name="$(latest_deb_name "$pool_dir" "$regex")"; then
+        die "在 Debian 仓库中找不到匹配的软件包: pool/$pool_dir $regex"
+    fi
+    [[ -n "$name" ]] || die "在 Debian 仓库中找不到匹配的软件包: pool/$pool_dir $regex"
     local dest="$TMP_ROOT/debs/$name"
     if [[ ! -s "$dest" ]]; then
         fetch_url "$DEBIAN_MIRROR/pool/main/$pool_dir/$name" "$dest"
@@ -332,7 +339,10 @@ download_deb() {
 extract_deb_to() {
     local rootfs="$1" pool_dir="$2" regex="$3"
     local deb
-    deb="$(download_deb "$pool_dir" "$regex")"
+    if ! deb="$(download_deb "$pool_dir" "$regex")"; then
+        die "下载 Debian 软件包失败: pool/$pool_dir $regex"
+    fi
+    [[ -n "$deb" && -f "$deb" ]] || die "Debian 软件包文件不存在: pool/$pool_dir $regex"
     mkdir -p "$rootfs"
     dpkg-deb -x "$deb" "$rootfs"
 }
