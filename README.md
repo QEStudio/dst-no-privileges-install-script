@@ -12,13 +12,13 @@
 | CPU 架构 | `x86_64` |
 | 执行用户 | `root` |
 | 必需目录 | `/home/container` 存在且可写 |
-| 必需用户 | `www` 和 `container` 必须已存在 |
+| 必需用户 | `container` 必须已存在（不再要求 `www`） |
 | 根文件系统 | 推荐只读；脚本不会依赖写入 `/home/container` 以外的路径 |
 | 基础命令 | `tar`、`gzip`、`sha256sum`、`sha1sum`、`dpkg-deb`、`perl`（极简 Debian 容器通常自带） |
 
 ## 脚本做什么
 
-1. **环境校验**：检查 root、Debian 12+、x86_64、`/home/container`、`www`/`container` 用户和基础命令。
+1. **环境校验**：检查 root、Debian 12+、x86_64、`/home/container`、`container` 用户和基础命令。
 2. **安装静态/兼容工具**：下载并校验 `screen`、`wget`、`jq`、`curl` 到 `/home/container/bin`，在 `/home/container/{screen,wget,jq,curl}` 创建包装入口。
    - `screen` 使用静态/旧 glibc 兼容构建，设置 `SCREENDIR=/home/container/.screen`。
    - `wget`、`curl` 自动使用 `/home/container/ca-certificates.crt`。
@@ -155,7 +155,7 @@ bash /path/to/install.sh
 
 ## Docker 测试
 
-测试镜像基于 `debian:12`，创建 `container`(uid 1001) 与 `www` 用户及 `/home/container`：
+测试镜像基于 `debian:12`，创建 `container`(uid 1001) 及 `/home/container`：
 
 ```bash
 cd test

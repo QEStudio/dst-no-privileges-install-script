@@ -248,12 +248,9 @@ check_environment() {
         die "/home/container 不可写"
     fi
 
-    local user
-    for user in www container; do
-        if ! id "$user" >/dev/null 2>&1; then
-            die "缺少必需用户: $user"
-        fi
-    done
+    if ! id container >/dev/null 2>&1; then
+        die "缺少必需用户: container"
+    fi
 
     if [[ ! -x "$SCRIPT_DIR/bootstrap/fetch-linux-amd64" ]]; then
         die "缺少可执行文件 bootstrap/fetch-linux-amd64"
@@ -857,7 +854,7 @@ umask 022
 mkdir -p "$TMPDIR" "$BIN_DIR" "$STEAM_DIR" "$DST_DIR"
 TMP_ROOT="$(mktemp -d "$TMPDIR/dst-install.XXXXXX")"
 
-log "环境检查通过: Debian $(. /etc/os-release; printf '%s' "${VERSION_ID:-?}") $(uname -m), root, /home/container, users www/container"
+log "环境检查通过: Debian $(. /etc/os-release; printf '%s' "${VERSION_ID:-?}") $(uname -m), root, /home/container, user container"
 
 install_tools
 prepare_i386_rootfs
