@@ -1,0 +1,34 @@
+# Optional proxy and mirror settings for dst-no-privileges-install-script.
+# Copy this file to /home/container/dst-install.conf, or set
+# DST_INSTALL_CONFIG=/path/to/this-file.
+#
+# Environment variables take precedence over values in this file.
+# Only KEY=VALUE lines are parsed; shell code is never executed.
+
+# Common proxy for all protocols (fills missing HTTP_PROXY/HTTPS_PROXY/ALL_PROXY).
+# DST_PROXY=http://user:pass@127.0.0.1:7890
+
+# Or set standard proxy variables individually:
+# HTTP_PROXY=http://127.0.0.1:7890
+# HTTPS_PROXY=http://127.0.0.1:7890
+# ALL_PROXY=socks5://127.0.0.1:1080
+# NO_PROXY=localhost,127.0.0.1,.local
+
+# GitHub mirror prefix. The original GitHub URL is appended after the prefix.
+# Template form is also supported: https://mirror.example.com/?url={url}
+# GITHUB_MIRROR=https://ghfast.top/
+
+# Debian archive root (script appends /pool/main/...).
+# DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/debian
+
+# SteamCMD tarball mirror (script appends /client/installer/steamcmd_linux.tar.gz).
+# STEAMCMD_MIRROR=https://mirror.example.com/steam
+
+# Or override the complete SteamCMD tarball URL.
+# STEAMCMD_URL=https://example.com/steamcmd_linux.tar.gz
+
+# Optional per-tool full URL overrides (take precedence over GITHUB_MIRROR).
+# SCREEN_URL=https://example.com/screen
+# WGET_URL=https://example.com/wget-1.25.0-linux-x86_64.tar.gz
+# JQ_URL=https://example.com/jq-linux-amd64
+# CURL_URL=https://example.com/curl-amd64

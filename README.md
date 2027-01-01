@@ -59,6 +59,66 @@ bash /path/to/install.sh
 
 脚本可重复执行：已存在的静态工具、i386 运行库、SteamCMD 和 DST 运行库会跳过重复准备，DST 服务端会通过 SteamCMD 校验/更新。
 
+
+## 代理与镜像源
+
+脚本支持通过**环境变量**或**配置文件**设置代理和下载镜像源。
+
+优先级：**环境变量 > 配置文件 > 内置默认值**。
+
+配置文件默认路径：`/home/container/dst-install.conf`，也可以通过环境变量 `DST_INSTALL_CONFIG=/path/to/conf` 指定。配置文件只解析白名单里的 `KEY=VALUE`，不会执行其中的 shell 代码。
+
+示例配置文件见仓库中的 `dst-install.conf.example`：
+
+```ini
+# 通用代理：同时补齐 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY 及小写变量
+DST_PROXY=http://user:pass@127.0.0.1:7890
+
+# 也可以分别设置（支持 HTTP/HTTPS/SOCKS5 代理，具体取决于工具）
+# HTTP_PROXY=http://127.0.0.1:7890
+# HTTPS_PROXY=http://127.0.0.1:7890
+# ALL_PROXY=socks5://127.0.0.1:1080
+# NO_PROXY=localhost,127.0.0.1,.local
+
+# GitHub 镜像：默认作为前缀拼接到原始 GitHub URL 前
+# 也支持模板写法：GITHUB_MIRROR=https://mirror.example.com/?url={url}
+GITHUB_MIRROR=https://ghfast.top/
+
+# Debian 镜像：填写 Debian 仓库根地址，脚本会拼接 /pool/main/...
+DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/debian
+
+# SteamCMD 压缩包镜像：脚本会拼接 /client/installer/steamcmd_linux.tar.gz
+STEAMCMD_MIRROR=https://mirror.example.com/steam
+
+# 或者直接指定 SteamCMD 压缩包的完整 URL（优先级高于 STEAMCMD_MIRROR）
+# STEAMCMD_URL=https://example.com/steamcmd_linux.tar.gz
+
+# 单独覆盖四个静态工具的完整下载地址（优先级高于 GITHUB_MIRROR）
+# SCREEN_URL=https://example.com/screen
+# WGET_URL=https://example.com/wget-1.25.0-linux-x86_64.tar.gz
+# JQ_URL=https://example.com/jq-linux-amd64
+# CURL_URL=https://example.com/curl-amd64
+```
+
+常用环境变量写法：
+
+```bash
+DST_PROXY=http://127.0.0.1:7890 \
+DEBIAN_MIRROR=https://mirrors.aliyun.com/debian \
+GITHUB_MIRROR=https://ghfast.top/ \
+bash /path/to/install.sh
+```
+
+说明：
+
+- `DST_PROXY` 是便捷变量，会补齐未设置的 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`。
+- 标准的 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY` 以及小写形式同样有效；脚本会同步大小写变量，兼容 bootstrap 下载器、curl、wget 和 SteamCMD。
+- 配置文件中的代理设置也会被生成的 `curl`、`wget`、`steamcmd.sh` 包装脚本读取，方便面板后续调用。
+- 静态工具会做 SHA256 校验；镜像源只改变下载地址，不改变校验值。
+- Debian 镜像必须指向仓库根目录，例如 `https://mirrors.tuna.tsinghua.edu.cn/debian`，不能带 `/pool/main`。
+- SteamCMD 的 DST 服务端内容（app `343050`）通过 SteamCMD 自身的协议下载，没有简单的静态文件镜像 URL；设置代理后 SteamCMD 的 HTTP/HTTPS 流量会走代理。`STEAMCMD_URL` / `STEAMCMD_MIRROR` 只影响 `steamcmd_linux.tar.gz` 的下载。
+- 如果代理使用自签名 CA 做 HTTPS 中间人解密，bootstrap 静态下载器内置的根证书不会信任该 CA；需要使用正常 HTTPS 代理隧道，或重新构建 `bootstrap/fetch-linux-amd64` 并内置对应 CA。
+
 ## 目录结构
 
 ```text
@@ -72,6 +132,7 @@ bash /path/to/install.sh
 │   └── certpreload64.so             预编译 x86_64 动态库
 ├── test/
 │   └── Dockerfile                   Debian 12 测试镜像
+├── dst-install.conf.example         代理/镜像配置示例
 └── README.md
 ```
 

@@ -9,6 +9,9 @@
 #
 # It DOES:
 #   - validate the container environment
+#   - support HTTP(S)/SOCKS proxies via environment variables or an optional
+#     /home/container/dst-install.conf
+#   - support GitHub, Debian and SteamCMD download mirrors
 #   - download self-contained screen/wget/jq/curl into /home/container/bin
 #   - initialize a usable SteamCMD using libraries extracted under
 #     /home/container/steamcmd
@@ -26,16 +29,16 @@ SYSROOT="$STEAM_DIR/i386-rootfs"
 CA_BUNDLE="$WORK_DIR/ca-certificates.crt"
 TMP_ROOT=""
 
-SCREEN_URL="https://raw.githubusercontent.com/zoobab/screen-static-coreos/a7c737611d86a24fafd0c308f28104c7dc0aae31/bin/screen"
+DEFAULT_SCREEN_URL="https://raw.githubusercontent.com/zoobab/screen-static-coreos/a7c737611d86a24fafd0c308f28104c7dc0aae31/bin/screen"
 SCREEN_SHA="1bbafe8c12befb2a7172c792b44f74abc1a87ae930faa6f7de7278e4e11fb75d"
-WGET_URL="https://github.com/supriyo-biswas/static-builds/releases/download/wget-1.25.0/wget-1.25.0-linux-x86_64.tar.gz"
+DEFAULT_WGET_URL="https://github.com/supriyo-biswas/static-builds/releases/download/wget-1.25.0/wget-1.25.0-linux-x86_64.tar.gz"
 WGET_SHA="a3ff31f9282acb505e98a5c0064670f0a4d59e86e1e95534d8c7bf5dd1500cc4"
-JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"
+DEFAULT_JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"
 JQ_SHA="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
-CURL_URL="https://github.com/moparisthebest/static-curl/releases/download/v8.21.0/curl-amd64"
+DEFAULT_CURL_URL="https://github.com/moparisthebest/static-curl/releases/download/v8.21.0/curl-amd64"
 CURL_SHA="e45ae1805ceb3f816e9768fbbaba05d98a2dc9c5577f66395f37660941d88e19"
 
-STEAMCMD_URLS=(
+DEFAULT_STEAMCMD_URLS=(
     "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz"
     "https://media.steampowered.com/client/installer/steamcmd_linux.tar.gz"
 )
@@ -67,6 +70,150 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+
+# ---------------------------------------------------------------------------
+# Optional configuration file and network settings
+# ---------------------------------------------------------------------------
+# Config file format: KEY=VALUE, one per line.  Only whitelisted keys are read
+# and values are never executed as shell code.  Environment variables take
+# precedence over the config file.
+load_config() {
+    local config="${DST_INSTALL_CONFIG:-$WORK_DIR/dst-install.conf}"
+    [[ -f "$config" ]] || return 0
+    log "加载配置文件: $config"
+    local line key value
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        [[ "$line" == *=* ]] || { log "忽略无效配置行: $line"; continue; }
+        key="${line%%=*}"
+        value="${line#*=}"
+        key="${key%"${key##*[![:space:]]}"}"
+        key="${key#"${key%%[![:space:]]*}"}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
+        case "$key" in
+            DST_PROXY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|\
+            http_proxy|https_proxy|all_proxy|no_proxy|\
+            GITHUB_MIRROR|DEBIAN_MIRROR|STEAMCMD_MIRROR|STEAMCMD_URL|\
+            SCREEN_URL|WGET_URL|JQ_URL|CURL_URL)
+                ;;
+            *)
+                log "忽略未知配置项: $key"
+                continue
+                ;;
+        esac
+        if [[ ${#value} -ge 2 ]]; then
+            if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then
+                value="${value:1:${#value}-2}"
+            fi
+        fi
+        if [[ ! -v "$key" ]]; then
+            printf -v "$key" '%s' "$value"
+            export "$key"
+        fi
+    done < "$config"
+}
+
+sync_proxy_pair() {
+    local upper="$1" lower="$2"
+    local u="${!upper:-}" l="${!lower:-}"
+    if [[ -n "$u" && -z "$l" ]]; then
+        printf -v "$lower" '%s' "$u"
+        export "$lower"
+    elif [[ -n "$l" && -z "$u" ]]; then
+        printf -v "$upper" '%s' "$l"
+        export "$upper"
+    fi
+}
+
+normalize_proxy_env() {
+    local proxy="${DST_PROXY:-}"
+    local var
+    if [[ -n "$proxy" ]]; then
+        for var in HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
+            if [[ -z "${!var:-}" ]]; then
+                printf -v "$var" '%s' "$proxy"
+                export "$var"
+            fi
+        done
+    fi
+    local allproxy="${ALL_PROXY:-${all_proxy:-}}"
+    if [[ -n "$allproxy" ]]; then
+        if [[ -z "${HTTP_PROXY:-${http_proxy:-}}" ]]; then
+            HTTP_PROXY="$allproxy"; http_proxy="$allproxy"
+            export HTTP_PROXY http_proxy
+        fi
+        if [[ -z "${HTTPS_PROXY:-${https_proxy:-}}" ]]; then
+            HTTPS_PROXY="$allproxy"; https_proxy="$allproxy"
+            export HTTPS_PROXY https_proxy
+        fi
+    fi
+    sync_proxy_pair HTTP_PROXY http_proxy
+    sync_proxy_pair HTTPS_PROXY https_proxy
+    sync_proxy_pair ALL_PROXY all_proxy
+    sync_proxy_pair NO_PROXY no_proxy
+}
+
+trim_trailing_slashes() {
+    local url="$1"
+    while [[ "$url" == */ ]]; do
+        url="${url%/}"
+    done
+    printf '%s' "$url"
+}
+
+resolve_github_url() {
+    local url="$1"
+    local mirror="${GITHUB_MIRROR:-}"
+    if [[ -z "$mirror" ]]; then
+        printf '%s\n' "$url"
+    elif [[ "$mirror" == *"{url}"* ]]; then
+        printf '%s\n' "${mirror//\{url\}/$url}"
+    else
+        printf '%s/%s\n' "$(trim_trailing_slashes "$mirror")" "$url"
+    fi
+}
+
+setup_mirrors() {
+    DEBIAN_MIRROR="${DEBIAN_MIRROR:-https://deb.debian.org/debian}"
+    DEBIAN_MIRROR="$(trim_trailing_slashes "$DEBIAN_MIRROR")"
+
+    if [[ -z "${SCREEN_URL:-}" ]]; then
+        SCREEN_URL="$(resolve_github_url "$DEFAULT_SCREEN_URL")"
+    fi
+    if [[ -z "${WGET_URL:-}" ]]; then
+        WGET_URL="$(resolve_github_url "$DEFAULT_WGET_URL")"
+    fi
+    if [[ -z "${JQ_URL:-}" ]]; then
+        JQ_URL="$(resolve_github_url "$DEFAULT_JQ_URL")"
+    fi
+    if [[ -z "${CURL_URL:-}" ]]; then
+        CURL_URL="$(resolve_github_url "$DEFAULT_CURL_URL")"
+    fi
+
+    STEAMCMD_URLS=()
+    if [[ -n "${STEAMCMD_URL:-}" ]]; then
+        STEAMCMD_URLS+=("$STEAMCMD_URL")
+    fi
+    if [[ -n "${STEAMCMD_MIRROR:-}" ]]; then
+        STEAMCMD_URLS+=("$(trim_trailing_slashes "$STEAMCMD_MIRROR")/client/installer/steamcmd_linux.tar.gz")
+    fi
+    STEAMCMD_URLS+=("${DEFAULT_STEAMCMD_URLS[@]}")
+
+    if [[ -n "${GITHUB_MIRROR:-}" ]]; then
+        log "GitHub 镜像: $GITHUB_MIRROR"
+    fi
+    log "Debian 镜像: $DEBIAN_MIRROR"
+    if [[ -n "${STEAMCMD_URL:-}" || -n "${STEAMCMD_MIRROR:-}" ]]; then
+        log "SteamCMD 下载源: ${STEAMCMD_URLS[0]}"
+    fi
+    if [[ -n "${HTTP_PROXY:-${http_proxy:-}${HTTPS_PROXY:-${https_proxy:-}${ALL_PROXY:-${all_proxy:-}}}}}" ]]; then
+        log "代理已启用（HTTP_PROXY/HTTPS_PROXY/ALL_PROXY）"
+    fi
+}
 
 # ---------------------------------------------------------------------------
 # Environment validation
@@ -147,7 +294,7 @@ latest_deb_name() {
     local pool_dir="$1" regex="$2"
     local index="$TMP_ROOT/index-${pool_dir//\//_}.html"
     if [[ ! -s "$index" ]]; then
-        fetch_url "https://deb.debian.org/debian/pool/main/$pool_dir/" "$index"
+        fetch_url "$DEBIAN_MIRROR/pool/main/$pool_dir/" "$index"
     fi
     local name
     name="$(grep -oE "$regex" "$index" | sort -uV | tail -n1 || true)"
@@ -162,7 +309,7 @@ download_deb() {
     name="$(latest_deb_name "$pool_dir" "$regex")"
     local dest="$TMP_ROOT/debs/$name"
     if [[ ! -s "$dest" ]]; then
-        fetch_url "https://deb.debian.org/debian/pool/main/$pool_dir/$name" "$dest"
+        fetch_url "$DEBIAN_MIRROR/pool/main/$pool_dir/$name" "$dest"
     fi
     printf '%s\n' "$dest"
 }
@@ -214,6 +361,48 @@ exec "$ROOT/bin/.screen.bin" "$@"'
     fi
     install_wrapper wget "$BIN_DIR/.wget.bin" '#!/usr/bin/env bash
 ROOT="/home/container"
+# Load proxy settings from the optional config file without executing it.
+CONFIG_FILE="${DST_INSTALL_CONFIG:-$ROOT/dst-install.conf}"
+if [ -f "$CONFIG_FILE" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        [ -z "$line" ] && continue
+        case "$line" in \#*) continue;; esac
+        case "$line" in *=*) ;; *) continue;; esac
+        key="${line%%=*}"
+        value="${line#*=}"
+        key="${key%"${key##*[![:space:]]}"}"
+        key="${key#"${key%%[![:space:]]*}"}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
+        case "$key" in
+            DST_PROXY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|http_proxy|https_proxy|all_proxy|no_proxy) ;;
+            *) continue ;;
+        esac
+        case "$value" in
+            \"*\") value="${value:1:${#value}-2}" ;;
+        esac
+        if [ -z "${!key+x}" ]; then printf -v "$key" "%s" "$value"; export "$key"; fi
+    done < "$CONFIG_FILE"
+fi
+if [ -n "${DST_PROXY:-}" ]; then
+    for _proxy_var in HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
+        if [ -z "${!_proxy_var:-}" ]; then printf -v "$_proxy_var" "%s" "$DST_PROXY"; export "$_proxy_var"; fi
+    done
+fi
+_proxy_all="${ALL_PROXY:-${all_proxy:-}}"
+if [ -n "$_proxy_all" ]; then
+    if [ -z "${HTTP_PROXY:-${http_proxy:-}}" ]; then export HTTP_PROXY="$_proxy_all" http_proxy="$_proxy_all"; fi
+    if [ -z "${HTTPS_PROXY:-${https_proxy:-}}" ]; then export HTTPS_PROXY="$_proxy_all" https_proxy="$_proxy_all"; fi
+fi
+for _proxy_pair in HTTP_PROXY:http_proxy HTTPS_PROXY:https_proxy ALL_PROXY:all_proxy NO_PROXY:no_proxy; do
+    _upper="${_proxy_pair%%:*}"
+    _lower="${_proxy_pair#*:}"
+    if [ -n "${!_upper:-}" ] && [ -z "${!_lower:-}" ]; then printf -v "$_lower" "%s" "${!_upper}"; export "$_lower"; fi
+    if [ -n "${!_lower:-}" ] && [ -z "${!_upper:-}" ]; then printf -v "$_upper" "%s" "${!_lower}"; export "$_upper"; fi
+done
+unset CONFIG_FILE line key value _proxy_var _proxy_all _proxy_pair _upper _lower 2>/dev/null || true
 if [ -z "${SSL_CERT_FILE:-}" ] && [ -f "$ROOT/ca-certificates.crt" ]; then
     export SSL_CERT_FILE="$ROOT/ca-certificates.crt"
 fi
@@ -237,6 +426,48 @@ exec "$ROOT/bin/.jq.bin" "$@"'
     fi
     install_wrapper curl "$BIN_DIR/.curl.bin" '#!/usr/bin/env bash
 ROOT="/home/container"
+# Load proxy settings from the optional config file without executing it.
+CONFIG_FILE="${DST_INSTALL_CONFIG:-$ROOT/dst-install.conf}"
+if [ -f "$CONFIG_FILE" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        [ -z "$line" ] && continue
+        case "$line" in \#*) continue;; esac
+        case "$line" in *=*) ;; *) continue;; esac
+        key="${line%%=*}"
+        value="${line#*=}"
+        key="${key%"${key##*[![:space:]]}"}"
+        key="${key#"${key%%[![:space:]]*}"}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
+        case "$key" in
+            DST_PROXY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|http_proxy|https_proxy|all_proxy|no_proxy) ;;
+            *) continue ;;
+        esac
+        case "$value" in
+            \"*\") value="${value:1:${#value}-2}" ;;
+        esac
+        if [ -z "${!key+x}" ]; then printf -v "$key" "%s" "$value"; export "$key"; fi
+    done < "$CONFIG_FILE"
+fi
+if [ -n "${DST_PROXY:-}" ]; then
+    for _proxy_var in HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
+        if [ -z "${!_proxy_var:-}" ]; then printf -v "$_proxy_var" "%s" "$DST_PROXY"; export "$_proxy_var"; fi
+    done
+fi
+_proxy_all="${ALL_PROXY:-${all_proxy:-}}"
+if [ -n "$_proxy_all" ]; then
+    if [ -z "${HTTP_PROXY:-${http_proxy:-}}" ]; then export HTTP_PROXY="$_proxy_all" http_proxy="$_proxy_all"; fi
+    if [ -z "${HTTPS_PROXY:-${https_proxy:-}}" ]; then export HTTPS_PROXY="$_proxy_all" https_proxy="$_proxy_all"; fi
+fi
+for _proxy_pair in HTTP_PROXY:http_proxy HTTPS_PROXY:https_proxy ALL_PROXY:all_proxy NO_PROXY:no_proxy; do
+    _upper="${_proxy_pair%%:*}"
+    _lower="${_proxy_pair#*:}"
+    if [ -n "${!_upper:-}" ] && [ -z "${!_lower:-}" ]; then printf -v "$_lower" "%s" "${!_upper}"; export "$_lower"; fi
+    if [ -n "${!_lower:-}" ] && [ -z "${!_upper:-}" ]; then printf -v "$_upper" "%s" "${!_lower}"; export "$_upper"; fi
+done
+unset CONFIG_FILE line key value _proxy_var _proxy_all _proxy_pair _upper _lower 2>/dev/null || true
 if [ -z "${CURL_CA_BUNDLE:-}" ] && [ -f "$ROOT/ca-certificates.crt" ]; then
     export CURL_CA_BUNDLE="$ROOT/ca-certificates.crt"
 fi
@@ -299,6 +530,49 @@ set -u
 STEAMROOT="$(cd "$(dirname "$0")" && echo "$PWD")"
 SELF="$STEAMROOT/.dmp-steamcmd-wrapper.sh"
 SYSROOT="$STEAMROOT/i386-rootfs"
+ROOT="/home/container"
+# Load proxy settings from the optional config file without executing it.
+CONFIG_FILE="${DST_INSTALL_CONFIG:-$ROOT/dst-install.conf}"
+if [ -f "$CONFIG_FILE" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        [ -z "$line" ] && continue
+        case "$line" in \#*) continue;; esac
+        case "$line" in *=*) ;; *) continue;; esac
+        key="${line%%=*}"
+        value="${line#*=}"
+        key="${key%"${key##*[![:space:]]}"}"
+        key="${key#"${key%%[![:space:]]*}"}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
+        case "$key" in
+            DST_PROXY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|http_proxy|https_proxy|all_proxy|no_proxy) ;;
+            *) continue ;;
+        esac
+        case "$value" in
+            \"*\") value="${value:1:${#value}-2}" ;;
+        esac
+        if [ -z "${!key+x}" ]; then printf -v "$key" "%s" "$value"; export "$key"; fi
+    done < "$CONFIG_FILE"
+fi
+if [ -n "${DST_PROXY:-}" ]; then
+    for _proxy_var in HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
+        if [ -z "${!_proxy_var:-}" ]; then printf -v "$_proxy_var" "%s" "$DST_PROXY"; export "$_proxy_var"; fi
+    done
+fi
+_proxy_all="${ALL_PROXY:-${all_proxy:-}}"
+if [ -n "$_proxy_all" ]; then
+    if [ -z "${HTTP_PROXY:-${http_proxy:-}}" ]; then export HTTP_PROXY="$_proxy_all" http_proxy="$_proxy_all"; fi
+    if [ -z "${HTTPS_PROXY:-${https_proxy:-}}" ]; then export HTTPS_PROXY="$_proxy_all" https_proxy="$_proxy_all"; fi
+fi
+for _proxy_pair in HTTP_PROXY:http_proxy HTTPS_PROXY:https_proxy ALL_PROXY:all_proxy NO_PROXY:no_proxy; do
+    _upper="${_proxy_pair%%:*}"
+    _lower="${_proxy_pair#*:}"
+    if [ -n "${!_upper:-}" ] && [ -z "${!_lower:-}" ]; then printf -v "$_lower" "%s" "${!_upper}"; export "$_lower"; fi
+    if [ -n "${!_lower:-}" ] && [ -z "${!_upper:-}" ]; then printf -v "$_upper" "%s" "${!_lower}"; export "$_upper"; fi
+done
+unset CONFIG_FILE line key value _proxy_var _proxy_all _proxy_pair _upper _lower 2>/dev/null || true
 
 update_steamcmd_manifest() {
     local f size mtime crc sha
@@ -568,6 +842,9 @@ fix_ownership() {
 # Main
 # ---------------------------------------------------------------------------
 check_environment
+load_config
+normalize_proxy_env
+setup_mirrors
 
 export HOME="$WORK_DIR"
 export TMPDIR="$WORK_DIR/.tmp"
