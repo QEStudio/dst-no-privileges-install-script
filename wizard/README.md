@@ -71,17 +71,20 @@ DST_WIZARD_AUTO_EXIT=1 bash wizard/run.sh
 - Linux 服务端/客户端：`easytier-linux-x86_64-*.zip`（客户端 aarch64 为 `easytier-linux-aarch64-*.zip`），zip 内包含 `easytier-core`（服务端还需要 `easytier-cli`）。
 - Windows 客户端：`easytier-windows-x86_64-*.zip`，zip 内包含 `easytier-core.exe`。
 
-因为魔改版 EasyTier 目前尚未发布，实际发布前可这样测试：
+魔改版已发布：`https://github.com/QEStudio/EasyTier/releases/tag/v2.7.2-dmp.1`，默认 `latest` 会自动获取该 Release。也可以指定版本或使用本地构建产物测试：
 
 ```bash
+# 使用指定 Release tag
+EASYTIER_RELEASE_TAG=v2.7.2-dmp.1 bash wizard/run.sh
+
 # 方式 A：直接使用 easytier-fork 构建产物
 EASYTIER_CORE_BIN=/path/to/easytier-core \
 EASYTIER_CLI_BIN=/path/to/easytier-cli \
 SERVER_PORT=8080 DST_PUBLIC_HOST=<服务器公网IP> \
 bash wizard/run.sh
 
-# 方式 B：准备 zip 并让客户端脚本使用
-EASYTIER_ZIP_URL=https://example.com/easytier-linux-x86_64-v2.7.2.zip bash wizard/run.sh
+# 方式 B：指定 zip 下载地址
+EASYTIER_ZIP_URL=https://example.com/easytier-linux-x86_64-v2.7.2-dmp.1.zip bash wizard/run.sh
 ```
 
 服务端 EasyTier 使用 `no_tun + socks5_proxy + exit_nodes`，客户端配置使用 `no_tun + enable_exit_node`，因此两端都不需要 TUN/root 特权。
