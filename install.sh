@@ -329,9 +329,40 @@ extract_deb_to() {
 
 install_wrapper() {
     local name="$1" target="$2" content="$3"
+    rm -f -- "$BIN_DIR/$name" "$WORK_DIR/$name"
     printf '%s\n' "$content" > "$BIN_DIR/$name"
     chmod 0755 "$BIN_DIR/$name"
-    ln -sfn "bin/$name" "$WORK_DIR/$name"
+    printf '%s\n' "$content" > "$WORK_DIR/$name"
+    chmod 0755 "$WORK_DIR/$name"
+}
+
+# Replace symlinks with real files and break hardlinks under a directory.
+# Some panel storage backends do not reliably preserve links.
+materialize_links() {
+    local root="$1"
+    [[ -d "$root" ]] || return 0
+    local link target tmp
+    while IFS= read -r -d '' link; do
+        target="$(readlink -f -- "$link" 2>/dev/null || true)"
+        if [[ -n "$target" && -f "$target" ]]; then
+            rm -f -- "$link"
+            cp -L --preserve=mode,timestamps -- "$target" "$link"
+        elif [[ -n "$target" && -d "$target" ]]; then
+            rm -f -- "$link"
+            cp -aL --preserve=mode,timestamps -- "$target" "$link"
+        else
+            log "警告: 无法物化符号链接 $link"
+        fi
+    done < <(find "$root" -type l -print0 2>/dev/null)
+
+    while IFS= read -r -d '' link; do
+        tmp="${link}.dmp-unlink.$$"
+        if cp --preserve=mode,timestamps -- "$link" "$tmp" && mv -f -- "$tmp" "$link"; then
+            :
+        else
+            rm -f -- "$tmp"
+        fi
+    done < <(find "$root" -type f -links +1 -print0 2>/dev/null)
 }
 
 # ---------------------------------------------------------------------------
@@ -518,6 +549,7 @@ prepare_i386_rootfs() {
     [[ -s "$SYSROOT/etc/ssl/certs/ca-certificates.crt" ]] || die "生成 CA 证书失败"
     cp -f "$SYSROOT/etc/ssl/certs/ca-certificates.crt" "$CA_BUNDLE"
     chmod 0644 "$CA_BUNDLE"
+    materialize_links "$SYSROOT"
     log "i386 运行库与 CA 证书准备完成"
 }
 
@@ -792,9 +824,10 @@ install_dst_runtime_libs() {
     local d
     for d in "$root/usr/lib/x86_64-linux-gnu" "$root/lib/x86_64-linux-gnu"; do
         if [[ -d "$d" ]]; then
-            cp -a "$d"/*.so* "$libdir"/ 2>/dev/null || true
+            cp -Lf "$d"/*.so* "$libdir"/ 2>/dev/null || true
         fi
     done
+    materialize_links "$libdir"
 
     [[ -f "$libdir/libcurl-gnutls.so.4" ]] || die "libcurl-gnutls.so.4 准备失败"
     log "DST 运行库准备完成"
@@ -806,7 +839,7 @@ install_luajit_wrapper() {
     local dst_exe="$DST_DIR/bin64/dontstarve_dedicated_server_nullrenderer_x64"
 
     if [[ -d "$luajit_dir" ]] && compgen -G "$luajit_dir/*" >/dev/null; then
-        cp -f "$luajit_dir"/* "$DST_DIR/bin64/"
+        cp -Lf "$luajit_dir"/* "$DST_DIR/bin64/"
         cat > "$luajit_wrapper" <<'EOF'
 #!/usr/bin/env bash
 export LD_PRELOAD=./libpreload.so
@@ -831,8 +864,8 @@ fix_ownership() {
         done
         chown container:container "$WORK_DIR/ca-certificates.crt" 2>/dev/null || true
         for path in screen wget jq curl; do
-            if [[ -L "$WORK_DIR/$path" ]]; then
-                chown -h container:container "$WORK_DIR/$path" 2>/dev/null || true
+            if [[ -f "$WORK_DIR/$path" ]]; then
+                chown container:container "$WORK_DIR/$path" 2>/dev/null || true
             fi
         done
     fi
@@ -867,6 +900,9 @@ install_tools
 prepare_i386_rootfs
 prepare_steamcmd
 install_dst
+materialize_links "$BIN_DIR"
+materialize_links "$STEAM_DIR"
+materialize_links "$DST_DIR"
 fix_ownership
 
 log "安装完成"
