@@ -34,6 +34,7 @@
    - 从 Debian 12 `.deb` 解压 `libcurl-gnutls` 及其依赖到 `/home/container/dst/bin64/lib64`。
    - 如果存在面板释放的 `/home/container/dmp_files/luajit`，生成 LuaJIT 启动包装。
 6. **修正属主**：将 `/home/container/bin`、`steamcmd`、`dst`、CA 证书和 `.screen` 交给 `container:container`。
+7. **可选图形化向导**：设置 `DST_USE_WIZARD=1` 时先启动 `wizard/` 中的 Go + Vue 引导程序，支持服务器直连或 EasyTier 客户端出口节点下载、隐藏 Token 状态页、流量统计和失败回滚。详见 [wizard/README.md](wizard/README.md)。
 
 端口、启动命令、进程守护等由面板负责，本脚本不处理。
 
@@ -130,6 +131,7 @@ bash /path/to/install.sh
 ├── lib/
 │   ├── certpreload.c                LD_PRELOAD 重定向源码
 │   └── certpreload64.so             预编译 x86_64 动态库
+├── wizard/                          Go + Vue 图形化安装向导（EasyTier 客户端出口）
 ├── test/
 │   └── Dockerfile                   Debian 12 测试镜像
 ├── dst-install.conf.example         代理/镜像配置示例
@@ -141,7 +143,7 @@ bash /path/to/install.sh
 ```text
 /home/container/
 ├── bin/                             静态工具及隐藏的真实二进制
-├── screen, wget, jq, curl           指向 bin/ 包装脚本的软链接
+├── screen, wget, jq, curl           独立普通包装文件（不使用软链接/硬链接）
 ├── ca-certificates.crt              从 Debian ca-certificates 包提取的 CA
 ├── steamcmd/
 │   ├── steamcmd.sh                  包装脚本
@@ -176,3 +178,23 @@ docker run --rm --read-only \
 - 静态工具的下载地址与 SHA256 固定在 `install.sh` 顶部。
 - 不要把 SteamCMD 二进制本身打补丁来修改 `/etc/ssl` 路径，否则自更新校验会导致重复下载；本项目使用 `LD_PRELOAD` 重定向。
 - 安装产物不使用软链接或硬链接：包装脚本是独立普通文件，运行库/游戏目录中的链接会物化为真实文件，避免存储后端或同步工具导致链接失效。
+
+## 图形化安装向导
+
+仓库新增 `wizard/`：
+
+- Go 静态后端内嵌 Vue 3 页面和 Linux/Windows 客户端配置脚本。
+- 临时服务使用 `SERVER_PORT`：TCP 提供隐藏 Token 页面，UDP 供 EasyTier 客户端连接并作为下载出口。
+- 未授权访问或错误路径只展示“饥荒服务器正在安装”状态页（开始时间、时长、状态、EasyTier 流量概览）。
+- 支持服务器网络直连或 EasyTier 客户端出口下载；客户端主程序从 `QEStudio/EasyTier` Release/镜像单独下载，不由临时服务托管。
+- 支持客户端断线恢复、安装失败重试、恢复成功重置错误计数、连续失败回滚并重置状态，以及最终流量统计和完整日志报告。
+
+```bash
+# 运行图形化向导
+bash wizard/run.sh
+
+# 或通过 install.sh 启动
+DST_USE_WIZARD=1 bash install.sh
+```
+
+完整说明见 [wizard/README.md](wizard/README.md)。

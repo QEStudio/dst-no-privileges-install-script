@@ -32,3 +32,15 @@
 # WGET_URL=https://example.com/wget-1.25.0-linux-x86_64.tar.gz
 # JQ_URL=https://example.com/jq-linux-amd64
 # CURL_URL=https://example.com/curl-amd64
+
+# Optional wizard settings (used when DST_USE_WIZARD=1 or wizard/run.sh).
+# SERVER_PORT is the temporary HTTP(TCP) + EasyTier(UDP) port.
+# SERVER_PORT=8080
+# DST_PUBLIC_HOST=203.0.113.10
+# GITHUB_MIRROR=https://ghfast.top/
+# EASYTIER_ZIP_URL=https://example.com/easytier-linux-x86_64-v2.7.2.zip
+# EASYTIER_CLIENT_ZIP_URL=https://example.com/easytier-linux-x86_64-v2.7.2.zip
+# EASYTIER_RELEASE_TAG=latest
+# DST_WIZARD_MAX_ATTEMPTS=3
+# DST_WIZARD_RECOVERY_TIMEOUT=45
+# DST_WIZARD_AUTO_EXIT=0

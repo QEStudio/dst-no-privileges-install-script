@@ -1,0 +1,213 @@
+const { createApp } = Vue;
+
+const PHASE_LABEL = {
+  idle: '等待选择',
+  waiting_client: '等待客户端',
+  installing: '正在安装',
+  recovering: '正在恢复',
+  success: '安装完成',
+  failed: '安装失败',
+};
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function shellQuote(s) {
+  return String(s).replace(/'/g, "'\\''");
+}
+
+function psQuote(s) {
+  return String(s).replace(/'/g, "''");
+}
+
+createApp({
+  data() {
+    return {
+      state: {
+        phase: 'idle', mode: '', message: '', error: '', attempts: 0, max_attempts: 3,
+        started_at: '', install_started_at: '', elapsed_seconds: 0, install_elapsed: 0,
+        client_connected: false, traffic: {}, final_traffic: {}, network: {}, server_port: 0,
+        client_zip_url: '', github_mirror: '', report_html: '', log_file: '',
+      },
+      logs: [],
+      logNext: 0,
+      autoScroll: true,
+      busy: false,
+      notice: '',
+      error: '',
+    };
+  },
+  computed: {
+    basePath() {
+      const p = window.location.pathname.replace(/\/+$/, '');
+      return p || '';
+    },
+    origin() {
+      return window.location.origin;
+    },
+    configUrl() {
+      return `${this.origin}${this.basePath}/client/easytier-client.toml`;
+    },
+    scriptShUrl() {
+      return `${this.origin}${this.basePath}/client/setup-client.sh`;
+    },
+    scriptPs1Url() {
+      return `${this.origin}${this.basePath}/client/setup-client.ps1`;
+    },
+    logDownloadUrl() {
+      return `${this.basePath}/api/logs/download`;
+    },
+    commands() {
+      const cfg = shellQuote(this.configUrl);
+      const psCfg = psQuote(this.configUrl);
+      const shEnv = [];
+      const psEnv = [];
+      if (this.state.client_zip_url) {
+        shEnv.push(`EASYTIER_ZIP_URL='${shellQuote(this.state.client_zip_url)}'`);
+        psEnv.push(`$env:EASYTIER_ZIP_URL='${psQuote(this.state.client_zip_url)}'`);
+      }
+      if (this.state.github_mirror) {
+        shEnv.push(`GITHUB_MIRROR='${shellQuote(this.state.github_mirror)}'`);
+        psEnv.push(`$env:GITHUB_MIRROR='${psQuote(this.state.github_mirror)}'`);
+      }
+      const shPrefix = shEnv.length ? shEnv.join(' ') + ' ' : '';
+      const psPrefix = psEnv.length ? psEnv.join('; ') + '; ' : '';
+      const linux = `curl -fsSL '${shellQuote(this.scriptShUrl)}' -o /tmp/dst-client-setup.sh && ${shPrefix}bash /tmp/dst-client-setup.sh --config-url '${cfg}'`;
+      const windows = `${psPrefix}iwr '${psQuote(this.scriptPs1Url)}' -OutFile "$env:TEMP\\dst-client-setup.ps1"; & "$env:TEMP\\dst-client-setup.ps1" -ConfigUrl '${psCfg}'`;
+      return { linux, windows };
+    },
+    displayTraffic() {
+      if (this.state.phase === 'success' && this.state.final_traffic && Object.keys(this.state.final_traffic).length) {
+        return this.state.final_traffic;
+      }
+      return this.state.traffic || {};
+    },
+    renderedLogs() {
+      return this.logs.map((line) => {
+        let cls = 'log-line';
+        const text = line.text || '';
+        if (text.includes('==>dmp@@ 安装失败') || text.includes('[dst-wizard') && (text.includes('失败') || text.includes('断开') || text.includes('错误'))) {
+          cls += ' log-line-error';
+        } else if (text.includes('==>dmp@@ 安装完成') || text.includes('安装完成') || text.includes('恢复成功')) {
+          cls += ' log-line-ok';
+        } else if (text.startsWith('[dst-wizard')) {
+          cls += ' log-line-wizard';
+        }
+        return `<div class="${cls}">${escapeHtml(text) || '&nbsp;'}</div>`;
+      }).join('');
+    },
+  },
+  methods: {
+    phaseLabel(p) { return PHASE_LABEL[p] || p || '-'; },
+    formatBytes(n) {
+      n = Number(n || 0);
+      if (!n) return '0 B';
+      const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+      let i = 0;
+      while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+      return `${n.toFixed(i ? 2 : 0)} ${units[i]}`;
+    },
+    formatDuration(sec) {
+      sec = Math.max(0, Math.floor(Number(sec || 0)));
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+      return `${h ? h + ' 小时 ' : ''}${h || m ? m + ' 分 ' : ''}${s} 秒`;
+    },
+    formatTime(s) {
+      if (!s) return '-';
+      const d = new Date(s);
+      if (isNaN(d.getTime())) return s;
+      return d.toLocaleString();
+    },
+    async copy(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        this.notice = '已复制到剪贴板';
+      } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        this.notice = '已复制到剪贴板';
+      }
+      setTimeout(() => { if (this.notice === '已复制到剪贴板') this.notice = ''; }, 2000);
+    },
+    async request(url, method = 'GET', body = null) {
+      this.error = '';
+      try {
+        const opts = { method, cache: 'no-store', headers: {} };
+        if (body) {
+          opts.headers['Content-Type'] = 'application/json';
+          opts.body = JSON.stringify(body);
+        }
+        const resp = await fetch(url, opts);
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          this.error = data.error || `请求失败 (${resp.status})`;
+          if (data.state) this.state = data.state;
+          return false;
+        }
+        if (data && data.phase) this.state = data;
+        return true;
+      } catch (e) {
+        this.error = '请求失败: ' + e.message;
+        return false;
+      }
+    },
+    async selectMode(mode) {
+      this.busy = true;
+      this.notice = '';
+      await this.request('api/select', 'POST', { mode });
+      this.busy = false;
+      this.pollState();
+    },
+    async trigger() {
+      this.busy = true;
+      await this.request('api/trigger', 'POST');
+      this.busy = false;
+      this.pollState();
+    },
+    async pollState() {
+      try {
+        const resp = await fetch('api/state', { cache: 'no-store' });
+        if (resp.ok) {
+          const data = await resp.json();
+          this.state = data;
+          this.error = '';
+        }
+      } catch (e) {}
+    },
+    async pollLogs() {
+      try {
+        const resp = await fetch(`api/logs?since=${this.logNext}`, { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (typeof data.next === 'number' && data.next < this.logNext) {
+          this.logs = [];
+          this.logNext = 0;
+          return;
+        }
+        if (data.lines && data.lines.length) {
+          this.logs.push(...data.lines);
+          if (this.logs.length > 6000) this.logs.splice(0, this.logs.length - 6000);
+          if (typeof data.next === 'number') this.logNext = data.next;
+          this.$nextTick(() => {
+            if (this.autoScroll && this.$refs.logBox) {
+              this.$refs.logBox.scrollTop = this.$refs.logBox.scrollHeight;
+            }
+          });
+        } else if (typeof data.next === 'number') {
+          this.logNext = data.next;
+        }
+      } catch (e) {}
+    },
+  },
+  mounted() {
+    this.pollState();
+    this.pollLogs();
+    setInterval(() => this.pollState(), 1000);
+    setInterval(() => this.pollLogs(), 1000);
+  },
+}).mount('#app');

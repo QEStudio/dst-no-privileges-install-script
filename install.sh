@@ -8,6 +8,7 @@
 #   - write anywhere outside /home/container
 #
 # It DOES:
+#   - optionally launch the Go + Vue graphical wizard when DST_USE_WIZARD=1
 #   - validate the container environment
 #   - support HTTP(S)/SOCKS proxies via environment variables or an optional
 #     /home/container/dst-install.conf
@@ -21,6 +22,20 @@
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Optional graphical installation wizard entry point.  The wizard invokes this
+# script with DST_WIZARD_CHILD=1 to perform the actual installation.
+if [[ "${DST_USE_WIZARD:-0}" == "1" && "${DST_WIZARD_CHILD:-0}" != "1" ]]; then
+    if [[ -x "$SCRIPT_DIR/wizard/run.sh" ]]; then
+        exec "$SCRIPT_DIR/wizard/run.sh"
+    elif [[ -x "$SCRIPT_DIR/wizard/dst-install-wizard-linux-amd64" ]]; then
+        exec "$SCRIPT_DIR/wizard/dst-install-wizard-linux-amd64"
+    else
+        printf '[dst-wizard] 错误: 未找到 wizard/run.sh 或预编译向导程序\n' >&2
+        exit 1
+    fi
+fi
+
 WORK_DIR="/home/container"
 BIN_DIR="$WORK_DIR/bin"
 STEAM_DIR="$WORK_DIR/steamcmd"

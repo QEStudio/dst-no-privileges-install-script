@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>饥荒服务器安装向导</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div>
+      <h1>饥荒服务器图形化安装向导</h1>
+      <p class="sub">EasyTier 客户端出口下载 · 临时隐藏 Token 页面</p>
+    </div>
+    <div class="status-pill" :class="'phase-' + state.phase">
+      {{ phaseLabel(state.phase) }}
+    </div>
+  </header>
+
+  <main class="container">
+    <section v-if="state.phase === 'idle'" class="card hero">
+      <h2>选择服务器下载网络</h2>
+      <p class="muted">请选择安装时使用的网络方式。安装日志会同时输出到启动终端。</p>
+      <div class="mode-grid">
+        <div class="mode-card">
+          <h3>使用服务器网络</h3>
+          <p>直接使用当前服务器自身的网络下载 SteamCMD、运行库和 DST 服务端。适合服务器网络可直接访问下载源的环境。</p>
+          <ul>
+            <li>不需要客户端参与</li>
+            <li>不经过 EasyTier</li>
+            <li>沿用服务器环境中的代理/镜像配置</li>
+          </ul>
+          <button class="btn primary" :disabled="busy" @click="selectMode('direct')">开始直接安装</button>
+        </div>
+        <div class="mode-card">
+          <h3>使用客户端网络（EasyTier）</h3>
+          <p>服务器启动 EasyTier 服务端并等待客户端作为出口节点连接，之后下载流量通过客户端网络出口。</p>
+          <ul>
+            <li>服务器开放 TCP 临时页面与 UDP EasyTier 流量端口</li>
+            <li>客户端快速配置脚本支持 Linux / Windows</li>
+            <li>下载过程可监控 EasyTier 流量与断线恢复</li>
+          </ul>
+          <button class="btn primary" :disabled="busy" @click="selectMode('client')">使用 EasyTier 出口安装</button>
+        </div>
+      </div>
+      <p v-if="notice" class="notice">{{ notice }}</p>
+      <p v-if="error" class="error">{{ error }}</p>
+    </section>
+
+    <section v-if="state.phase === 'waiting_client' || (state.phase === 'recovering' && state.mode === 'client')" class="card">
+      <h2>{{ state.phase === 'waiting_client' ? '第一步：配置客户端作为出口节点' : '出口客户端已断开：请重新运行客户端配置脚本' }}</h2>
+      <p class="muted">服务器已经在 <b>UDP {{ state.server_port }}</b> 开放 EasyTier 端口。请在客户端运行下面的快速配置脚本，加载服务器提供的配置文件。</p>
+      <div class="warning">
+        <b>重要提示：</b>客户端开始运行后，请不要断开互联网、不要休眠、不要关机或停止脚本。否则服务器会尝试恢复，恢复失败累计后会回滚安装。
+      </div>
+
+      <div class="info-grid">
+        <div class="info-item"><span>EasyTier 网络</span><b>{{ state.network.name || '-' }}</b></div>
+        <div class="info-item"><span>服务器虚拟 IP</span><b>{{ state.network.server_ip || '-' }}</b></div>
+        <div class="info-item"><span>客户端出口虚拟 IP</span><b>{{ state.network.client_ip || '-' }}</b></div>
+        <div class="info-item"><span>UDP 端口</span><b>{{ state.server_port }}</b></div>
+      </div>
+
+      <div class="client-status" :class="{ ok: state.client_connected }">
+        <span class="dot"></span>
+        {{ state.client_connected ? '出口客户端已连接，正在自动开始安装...' : '等待出口客户端连接...' }}
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <h3>Linux 客户端快速配置</h3>
+          <button class="btn small" @click="copy(commands.linux)">复制命令</button>
+        </div>
+        <pre class="cmd">{{ commands.linux }}</pre>
+        <p class="muted small">也可以单独下载：<a :href="configUrl">客户端配置文件</a> · <a :href="scriptShUrl">Linux 配置脚本</a>。EasyTier 主程序由脚本从发布源单独下载，不由本临时服务托管。</p>
+      </div>
+
+      <div class="step">
+        <div class="step-head">
+          <h3>Windows 客户端快速配置（在 PowerShell 中运行）</h3>
+          <button class="btn small" @click="copy(commands.windows)">复制命令</button>
+        </div>
+        <pre class="cmd">{{ commands.windows }}</pre>
+        <p class="muted small">也可以单独下载：<a :href="scriptPs1Url">Windows 配置脚本</a>。在 PowerShell 中运行即可。</p>
+      </div>
+
+      <div class="actions">
+        <button class="btn" :disabled="busy" @click="trigger">重新检查 / 继续触发安装</button>
+        <span class="muted small">客户端连接成功并加载配置后，页面会自动显示就绪并开始下载；也可以手动点击继续触发。</span>
+      </div>
+      <p v-if="error" class="error">{{ error }}</p>
+    </section>
+
+    <section v-if="['installing','recovering','success'].includes(state.phase)" class="card">
+      <div class="install-head">
+        <div>
+          <h2>{{ state.phase === 'success' ? '安装完成' : (state.phase === 'recovering' ? '正在恢复安装' : '正在安装饥荒服务器') }}</h2>
+          <p class="muted">{{ state.message }}</p>
+        </div>
+        <div v-if="state.phase === 'success'" class="big-ok">完成</div>
+      </div>
+
+      <div class="info-grid">
+        <div class="info-item"><span>安装模式</span><b>{{ state.mode === 'client' ? 'EasyTier 客户端出口' : '服务器网络直连' }}</b></div>
+        <div class="info-item"><span>开始安装时间</span><b>{{ formatTime(state.install_started_at || state.started_at) }}</b></div>
+        <div class="info-item"><span>安装时长</span><b>{{ formatDuration(state.install_elapsed) }}</b></div>
+        <div class="info-item"><span>连续错误 / 恢复尝试</span><b>{{ state.attempts }} / {{ state.max_attempts }}</b></div>
+        <div class="info-item"><span>出口客户端</span><b>{{ state.client_connected ? '已连接' : (state.mode === 'client' ? '未连接' : '不需要') }}</b></div>
+        <div class="info-item"><span>当前状态</span><b>{{ phaseLabel(state.phase) }}</b></div>
+      </div>
+
+      <div v-if="state.mode === 'client'" class="traffic-grid">
+        <div class="traffic-card">
+          <span>EasyTier 接收 / 下载</span>
+          <b>{{ formatBytes(displayTraffic.rx_bytes) }}</b>
+          <small>EasyTier: {{ formatBytes(displayTraffic.easytier_rx_bytes) }} · 代理桥接: {{ formatBytes(displayTraffic.bridge_rx_bytes) }}</small>
+        </div>
+        <div class="traffic-card">
+          <span>EasyTier 发送</span>
+          <b>{{ formatBytes(displayTraffic.tx_bytes) }}</b>
+          <small>EasyTier: {{ formatBytes(displayTraffic.easytier_tx_bytes) }} · 代理桥接: {{ formatBytes(displayTraffic.bridge_tx_bytes) }}</small>
+        </div>
+        <div class="traffic-card">
+          <span>EasyTier 数据包</span>
+          <b>{{ displayTraffic.easytier_rx_packets }} / {{ displayTraffic.easytier_tx_packets }}</b>
+          <small>接收 / 发送</small>
+        </div>
+      </div>
+
+      <div v-if="state.phase === 'recovering'" class="warning">
+        检测到错误或出口客户端断开：{{ state.error || '正在等待恢复' }}。恢复成功后会重置连续错误次数并继续安装；连续失败达到上限将回滚并重置程序状态。
+      </div>
+
+      <div v-if="state.phase === 'success'" class="success-box">
+        <h3>最终流量统计</h3>
+        <div v-if="state.mode === 'client'" class="traffic-grid">
+          <div class="traffic-card"><span>最终接收流量</span><b>{{ formatBytes(state.final_traffic.rx_bytes) }}</b><small>EasyTier: {{ formatBytes(state.final_traffic.easytier_rx_bytes) }}</small></div>
+          <div class="traffic-card"><span>最终发送流量</span><b>{{ formatBytes(state.final_traffic.tx_bytes) }}</b><small>EasyTier: {{ formatBytes(state.final_traffic.easytier_tx_bytes) }}</small></div>
+          <div class="traffic-card"><span>接收 / 发送数据包</span><b>{{ state.final_traffic.easytier_rx_packets }} / {{ state.final_traffic.easytier_tx_packets }}</b><small>EasyTier 统计</small></div>
+        </div>
+        <p v-else class="muted">本次使用服务器网络直连安装，未通过 EasyTier 传输流量。</p>
+        <p class="muted">最终报告与完整日志已生成：<code>{{ state.report_html }}</code> · <code>{{ state.log_file }}</code></p>
+      </div>
+
+      <div v-if="state.phase === 'waiting_client' || state.phase === 'recovering'" class="actions">
+        <button class="btn" :disabled="busy" @click="trigger">继续触发安装</button>
+      </div>
+    </section>
+
+    <section class="card logs-card">
+      <div class="logs-head">
+        <h2>实时终端日志</h2>
+        <div class="logs-tools">
+          <label class="toggle"><input type="checkbox" v-model="autoScroll"> 自动滚动</label>
+          <a class="btn small" :href="logDownloadUrl">下载日志</a>
+        </div>
+      </div>
+      <pre ref="logBox" class="logs" v-html="renderedLogs"></pre>
+    </section>
+    <p v-if="error" class="error">{{ error }}</p>
+  </main>
+</div>
+<script src="vue.global.prod.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

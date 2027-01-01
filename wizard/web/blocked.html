@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>饥荒服务器正在安装</title>
+<style>
+body{margin:0;min-height:100vh;background:radial-gradient(circle at top,#142b46 0,#07101d 48%);color:#e6edf7;font:15px/1.65 system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif;display:flex;align-items:center;justify-content:center;padding:22px}
+.box{width:min(720px,100%);background:rgba(13,26,45,.9);border:1px solid #203653;border-radius:18px;padding:28px 30px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+h1{margin:0 0 6px;font-size:25px}
+.sub{color:#8fa6c4;margin:0 0 20px;font-size:13px}
+.badge{display:inline-flex;align-items:center;gap:8px;border:1px solid #1d4ed8;background:rgba(29,78,216,.2);color:#bfdbfe;border-radius:999px;padding:5px 12px;font-size:13px;margin-bottom:18px}
+.dot{width:8px;height:8px;border-radius:50%;background:#60a5fa;box-shadow:0 0 10px #60a5fa;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:16px 0}
+.item{border:1px solid #1d304c;background:rgba(4,11,21,.5);border-radius:10px;padding:10px 12px}
+.item span{display:block;color:#8fa6c4;font-size:12px;margin-bottom:2px}
+.item b{font-size:14px;word-break:break-all}
+.traffic{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.traffic .item{flex:1;min-width:160px}
+.note{margin-top:18px;color:#8fa6c4;font-size:12px;border-top:1px solid #1d304c;padding-top:14px}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="badge"><span class="dot"></span><span id="statusText">饥荒服务器正在安装</span></div>
+  <h1>饥荒服务器正在安装</h1>
+  <p class="sub">当前页面未授权，只提供安装状态概览。请使用启动终端中输出的隐藏 Token 链接管理安装。</p>
+  <div class="grid">
+    <div class="item"><span>开始时间</span><b id="startTime">-</b></div>
+    <div class="item"><span>安装时长</span><b id="elapsed">-</b></div>
+    <div class="item"><span>当前状态</span><b id="phase">-</b></div>
+    <div class="item"><span>网络模式</span><b id="mode">-</b></div>
+  </div>
+  <div class="traffic" id="trafficBox" style="display:none">
+    <div class="item"><span>EasyTier 接收流量</span><b id="rx">0 B</b></div>
+    <div class="item"><span>EasyTier 发送流量</span><b id="tx">0 B</b></div>
+  </div>
+  <div class="note">页面会自动刷新状态。安装进度和详细日志仅在隐藏 Token 页面与启动终端中显示。</div>
+</div>
+<script>
+const phaseMap={idle:'等待开始',waiting_client:'等待出口客户端',installing:'正在安装',recovering:'正在恢复',success:'安装完成',failed:'安装失败'};
+function fmtBytes(n){n=Number(n||0);if(!n)return '0 B';const u=['B','KiB','MiB','GiB','TiB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?2:0)+' '+u[i]}
+function fmtTime(s){if(!s)return '-';const d=new Date(s);if(isNaN(d.getTime()))return s;return d.toLocaleString()}
+function fmtDur(s){s=Number(s||0);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+' 小时 ':'')+(h||m?m+' 分 ':'')+x+' 秒'}
+let baseElapsed=0,baseAt=0;
+function render(st){
+  baseElapsed=Number(st.install_elapsed||st.elapsed_seconds||0);baseAt=Date.now();
+  document.getElementById('startTime').textContent=fmtTime(st.install_started_at||st.started_at);
+  document.getElementById('phase').textContent=phaseMap[st.phase]||st.phase;
+  document.getElementById('mode').textContent=st.mode==='client'?'EasyTier 客户端出口':(st.mode==='direct'?'服务器网络直连':'-');
+  document.getElementById('statusText').textContent=st.phase==='success'?'饥荒服务器安装完成':'饥荒服务器正在安装';
+  const t=st.traffic||{};
+  if(st.mode==='client'&&(t.easytier_rx_bytes||t.easytier_tx_bytes||t.rx_bytes||t.tx_bytes)){
+    document.getElementById('trafficBox').style.display='flex';
+    document.getElementById('rx').textContent=fmtBytes(t.rx_bytes||t.easytier_rx_bytes);
+    document.getElementById('tx').textContent=fmtBytes(t.tx_bytes||t.easytier_tx_bytes);
+  }
+}
+async function poll(){
+  try{const r=await fetch('/__public/status',{cache:'no-store'});if(r.ok)render(await r.json())}catch(e){}
+}
+setInterval(()=>{
+  const sec=baseElapsed+Math.max(0,Math.floor((Date.now()-baseAt)/1000));
+  document.getElementById('elapsed').textContent=fmtDur(sec);
+},1000);
+poll();setInterval(poll,2000);
+</script>
+</body>
+</html>
