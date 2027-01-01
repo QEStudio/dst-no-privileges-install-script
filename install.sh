@@ -210,7 +210,14 @@ setup_mirrors() {
     if [[ -n "${STEAMCMD_URL:-}" || -n "${STEAMCMD_MIRROR:-}" ]]; then
         log "SteamCMD 下载源: ${STEAMCMD_URLS[0]}"
     fi
-    if [[ -n "${HTTP_PROXY:-${http_proxy:-}${HTTPS_PROXY:-${https_proxy:-}${ALL_PROXY:-${all_proxy:-}}}}}" ]]; then
+    local proxy_var proxy_enabled=""
+    for proxy_var in HTTP_PROXY http_proxy HTTPS_PROXY https_proxy ALL_PROXY all_proxy; do
+        if [[ -n "${!proxy_var:-}" ]]; then
+            proxy_enabled=1
+            break
+        fi
+    done
+    if [[ -n "$proxy_enabled" ]]; then
         log "代理已启用（HTTP_PROXY/HTTPS_PROXY/ALL_PROXY）"
     fi
 }
