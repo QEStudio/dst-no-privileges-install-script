@@ -371,7 +371,8 @@ materialize_links() {
             rm -f -- "$link"
             cp -aL --preserve=mode,timestamps -- "$target" "$link"
         else
-            log "警告: 无法物化符号链接 $link"
+            rm -f -- "$link"
+            log "已移除失效符号链接: $link"
         fi
     done < <(find "$root" -type l -print0 2>/dev/null)
 
