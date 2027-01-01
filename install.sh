@@ -274,8 +274,18 @@ check_environment() {
 fetch_url() {
     local url="$1" dest="$2"
     mkdir -p "$(dirname "$dest")"
-    rm -f -- "$dest"
-    "$SCRIPT_DIR/bootstrap/fetch-linux-amd64" "$url" "$dest"
+    local attempt
+    for attempt in 1 2 3; do
+        rm -f -- "$dest"
+        if "$SCRIPT_DIR/bootstrap/fetch-linux-amd64" "$url" "$dest"; then
+            return 0
+        fi
+        log "下载失败（第 $attempt 次）: $url"
+        if (( attempt < 3 )); then
+            sleep 2
+        fi
+    done
+    die "下载失败: $url"
 }
 
 sha256_of() {
