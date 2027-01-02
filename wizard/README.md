@@ -16,7 +16,7 @@
   2. **客户端网络（EasyTier）**：
      - 服务器端以 `no_tun = true` 运行 `easytier-core`，启用本地 SOCKS5 portal，并设置 `exit_nodes = [客户端虚拟 IP]`。
      - 生成 EasyTier 客户端配置，页面提供 Linux / Windows 快速配置命令与独立配置文件/脚本链接。
-     - 客户端脚本只从临时服务获取**配置文件与脚本**；EasyTier 主程序由客户端脚本从 `QEStudio/EasyTier` 的 GitHub Release 或镜像单独下载，**不由临时服务托管**。
+     - 客户端脚本只从临时服务获取**配置文件与脚本**；EasyTier 主程序由客户端脚本从 `QEStudio/EasyTier` 的 GitHub Release 或镜像单独下载，**不由临时服务托管**。首次下载后会缓存在客户端临时目录，重复运行直接复用已缓存的 `easytier-core`，不会重新查询 Release 或重复下载压缩包。
      - 客户端连接后页面显示就绪并自动开始安装；也支持手动点击“重新检查 / 继续触发安装”。
      - 安装脚本通过向导内置的本地 HTTP 代理桥接（`127.0.0.1:<随机端口>`）→ EasyTier SOCKS5 → 客户端出口节点下载，`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `DST_PROXY` 会传给安装脚本及其子进程。
      - 向导通过 EasyTier peer 列表 + 经出口节点访问自身状态页的健康探测判断客户端是否在线。

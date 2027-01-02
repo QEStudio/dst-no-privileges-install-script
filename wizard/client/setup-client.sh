@@ -98,18 +98,46 @@ download_file "$CONFIG_URL" "$CONFIG" noproxy
 grep -q '^\[network_identity\]' "$CONFIG" || die "客户端配置内容异常"
 grep -q '^\[\[peer\]\]' "$CONFIG" || die "客户端配置缺少 peer"
 
-if [[ -z "$ZIP_URL" ]]; then
-    if [[ "$RELEASE_TAG" == "latest" ]]; then
-        API_URL="https://api.github.com/repos/QEStudio/EasyTier/releases/latest"
+EXTRACT="$WORKDIR/extract"
+CORE="$WORKDIR/easytier-core"
+
+extract_cached_zip() {
+    rm -rf "$EXTRACT"
+    mkdir -p "$EXTRACT"
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q -o "$ZIP" -d "$EXTRACT" || return 1
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -m zipfile -e "$ZIP" "$EXTRACT" || return 1
     else
-        API_URL="https://api.github.com/repos/QEStudio/EasyTier/releases/tags/$RELEASE_TAG"
+        die "解压 EasyTier 需要 unzip 或 python3"
     fi
-    API_URL="$(mirror_url "$API_URL")"
-    log "查询 EasyTier 发布信息: $API_URL"
-    API_JSON="$WORKDIR/release.json"
-    download_file "$API_URL" "$API_JSON" noproxy || die "查询 EasyTier Release 失败；可通过 EASYTIER_ZIP_URL 指定下载地址"
-    if command -v python3 >/dev/null 2>&1; then
-        ZIP_URL="$(API_JSON="$API_JSON" ARCH="$ARCH" python3 - <<'PY'
+    local found
+    found="$(find "$EXTRACT" -type f -name 'easytier-core' -print -quit)"
+    [[ -n "$found" ]] || return 1
+    install -m 0755 "$found" "$CORE" || return 1
+}
+
+if [[ -x "$CORE" ]]; then
+    log "使用已缓存的 EasyTier 客户端: $CORE（跳过下载）"
+elif [[ -s "$ZIP" ]] && log "尝试使用已缓存的压缩包: $ZIP" && extract_cached_zip; then
+    log "已从缓存压缩包恢复 EasyTier 客户端: $CORE"
+else
+    if [[ -s "$ZIP" ]]; then
+        log "缓存压缩包不可用，重新下载 EasyTier 客户端程序"
+        rm -f "$ZIP" "$CORE"
+    fi
+    if [[ -z "$ZIP_URL" ]]; then
+        if [[ "$RELEASE_TAG" == "latest" ]]; then
+            API_URL="https://api.github.com/repos/QEStudio/EasyTier/releases/latest"
+        else
+            API_URL="https://api.github.com/repos/QEStudio/EasyTier/releases/tags/$RELEASE_TAG"
+        fi
+        API_URL="$(mirror_url "$API_URL")"
+        log "查询 EasyTier 发布信息: $API_URL"
+        API_JSON="$WORKDIR/release.json"
+        download_file "$API_URL" "$API_JSON" noproxy || die "查询 EasyTier Release 失败；可通过 EASYTIER_ZIP_URL 指定下载地址"
+        if command -v python3 >/dev/null 2>&1; then
+            ZIP_URL="$(API_JSON="$API_JSON" ARCH="$ARCH" python3 - <<'PY'
 import json, os, re, sys
 try:
     data = json.load(open(os.environ['API_JSON'], encoding='utf-8'))
@@ -122,31 +150,20 @@ for asset in data.get('assets', []):
         break
 PY
 )"
-    else
-        ZIP_URL="$(tr '{' '\n' < "$API_JSON" | grep -i "easytier-linux-${ARCH}" | sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+        else
+            ZIP_URL="$(tr '{' '\n' < "$API_JSON" | grep -i "easytier-linux-${ARCH}" | sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+        fi
+        [[ -n "$ZIP_URL" ]] || die "Release 中未找到 easytier-linux-${ARCH} 压缩包；可用 EASYTIER_ZIP_URL 指定"
+        ZIP_URL="$(mirror_url "$ZIP_URL")"
     fi
-    [[ -n "$ZIP_URL" ]] || die "Release 中未找到 easytier-linux-${ARCH} 压缩包；可用 EASYTIER_ZIP_URL 指定"
-    ZIP_URL="$(mirror_url "$ZIP_URL")"
+
+    log "下载 EasyTier 客户端程序: $ZIP_URL"
+    download_file "$ZIP_URL" "$ZIP"
+    [[ -s "$ZIP" ]] || die "EasyTier 主程序下载失败"
+    extract_cached_zip || die "EasyTier 压缩包解压失败或缺少 easytier-core"
 fi
 
-log "下载 EasyTier 客户端程序: $ZIP_URL"
-download_file "$ZIP_URL" "$ZIP"
-[[ -s "$ZIP" ]] || die "EasyTier 主程序下载失败"
-
-EXTRACT="$WORKDIR/extract"
-rm -rf "$EXTRACT"
-mkdir -p "$EXTRACT"
-if command -v unzip >/dev/null 2>&1; then
-    unzip -q -o "$ZIP" -d "$EXTRACT"
-elif command -v python3 >/dev/null 2>&1; then
-    python3 -m zipfile -e "$ZIP" "$EXTRACT"
-else
-    die "解压 EasyTier 需要 unzip 或 python3"
-fi
-CORE="$(find "$EXTRACT" -type f -name 'easytier-core' -print -quit)"
-[[ -n "$CORE" ]] || die "EasyTier 压缩包中未找到 easytier-core"
-install -m 0755 "$CORE" "$WORKDIR/easytier-core"
 log "EasyTier 客户端已加载配置，开始连接服务器并作为出口节点运行"
 log "按 Ctrl+C 可停止客户端（停止后服务器会尝试恢复）"
 mkdir -p "$WORKDIR/state"
-exec "$WORKDIR/easytier-core" -c "$CONFIG" --state-dir "$WORKDIR/state" --file-log-level off
+exec "$CORE" -c "$CONFIG" --state-dir "$WORKDIR/state" --file-log-level off

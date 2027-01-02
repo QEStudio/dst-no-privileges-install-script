@@ -76,38 +76,54 @@ $cfgText = Get-Content -Raw -Encoding UTF8 $config
 if ($cfgText -notmatch '\[network_identity\]') { Fail '客户端配置内容异常' }
 if ($cfgText -notmatch '\[\[peer\]\]') { Fail '客户端配置缺少 peer' }
 
-if (-not $ZipUrl) {
-    if ($ReleaseTag -eq 'latest') {
-        $apiUrl = 'https://api.github.com/repos/QEStudio/EasyTier/releases/latest'
-    } else {
-        $apiUrl = "https://api.github.com/repos/QEStudio/EasyTier/releases/tags/$ReleaseTag"
-    }
-    $apiUrl = MirrorUrl $apiUrl
-    Log "查询 EasyTier 发布信息: $apiUrl"
-    $apiJsonPath = Join-Path $work 'release.json'
-    DownloadFile $apiUrl $apiJsonPath $false
+$extract = Join-Path $work 'extract'
+$coreDest = Join-Path $work 'easytier-core.exe'
+
+function Extract-CachedZip {
+    if (-not (Test-Path $zip) -or (Get-Item $zip).Length -eq 0) { return $false }
     try {
-        $rel = Get-Content -Raw -Encoding UTF8 $apiJsonPath | ConvertFrom-Json
-        $asset = $rel.assets | Where-Object { $_.name -match "^easytier-windows-$arch(?:-.*)?\.zip$" } | Select-Object -First 1
-        if ($asset) { $ZipUrl = $asset.browser_download_url }
-    } catch { }
-    if (-not $ZipUrl) { Fail "Release 中未找到 easytier-windows-$arch 压缩包；可用 EASYTIER_ZIP_URL 指定" }
-    $ZipUrl = MirrorUrl $ZipUrl
+        if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+        New-Item -ItemType Directory -Force -Path $extract | Out-Null
+        Expand-Archive -Path $zip -DestinationPath $extract -Force
+        $found = Get-ChildItem -Path $extract -Recurse -File -Filter 'easytier-core.exe' | Select-Object -First 1
+        if (-not $found) { return $false }
+        Copy-Item -Force $found.FullName $coreDest
+        return $true
+    } catch {
+        return $false
+    }
 }
 
-Log "下载 EasyTier 客户端程序: $ZipUrl"
-DownloadFile $ZipUrl $zip $false
-if (-not (Test-Path $zip) -or (Get-Item $zip).Length -eq 0) { Fail 'EasyTier 主程序下载失败' }
+if ((Test-Path $coreDest) -and ((Get-Item $coreDest).Length -gt 0)) {
+    Log "使用已缓存的 EasyTier 客户端: $coreDest（跳过下载）"
+} elseif (Extract-CachedZip) {
+    Log "已从缓存压缩包恢复 EasyTier 客户端: $coreDest"
+} else {
+    if (Test-Path $zip) { Remove-Item -Force $zip }
+    if (-not $ZipUrl) {
+        if ($ReleaseTag -eq 'latest') {
+            $apiUrl = 'https://api.github.com/repos/QEStudio/EasyTier/releases/latest'
+        } else {
+            $apiUrl = "https://api.github.com/repos/QEStudio/EasyTier/releases/tags/$ReleaseTag"
+        }
+        $apiUrl = MirrorUrl $apiUrl
+        Log "查询 EasyTier 发布信息: $apiUrl"
+        $apiJsonPath = Join-Path $work 'release.json'
+        DownloadFile $apiUrl $apiJsonPath $false
+        try {
+            $rel = Get-Content -Raw -Encoding UTF8 $apiJsonPath | ConvertFrom-Json
+            $asset = $rel.assets | Where-Object { $_.name -match "^easytier-windows-$arch(?:-.*)?\.zip$" } | Select-Object -First 1
+            if ($asset) { $ZipUrl = $asset.browser_download_url }
+        } catch { }
+        if (-not $ZipUrl) { Fail "Release 中未找到 easytier-windows-$arch 压缩包；可用 EASYTIER_ZIP_URL 指定" }
+        $ZipUrl = MirrorUrl $ZipUrl
+    }
+    Log "下载 EasyTier 客户端程序: $ZipUrl"
+    DownloadFile $ZipUrl $zip $false
+    if (-not (Test-Path $zip) -or (Get-Item $zip).Length -eq 0) { Fail 'EasyTier 主程序下载失败' }
+    if (-not (Extract-CachedZip)) { Fail 'EasyTier 压缩包解压失败或缺少 easytier-core.exe' }
+}
 
-$extract = Join-Path $work 'extract'
-if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
-New-Item -ItemType Directory -Force -Path $extract | Out-Null
-try { Expand-Archive -Path $zip -DestinationPath $extract -Force }
-catch { Fail "解压 EasyTier 失败: $($_.Exception.Message)" }
-$core = Get-ChildItem -Path $extract -Recurse -File -Filter 'easytier-core.exe' | Select-Object -First 1
-if (-not $core) { Fail 'EasyTier 压缩包中未找到 easytier-core.exe' }
-$coreDest = Join-Path $work 'easytier-core.exe'
-Copy-Item -Force $core.FullName $coreDest
 Log 'EasyTier 客户端已加载配置，开始连接服务器并作为出口节点运行'
 Log '按 Ctrl+C 可停止客户端（停止后服务器会尝试恢复）'
 $stateDir = Join-Path $work 'state'
