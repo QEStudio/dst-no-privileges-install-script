@@ -32,10 +32,10 @@ h3{margin:0 0 8px;font-size:16px}
 .warning{border:1px solid #92400e;background:rgba(146,64,14,.22);color:#fde68a;border-radius:12px;padding:12px 14px;margin:14px 0}
 .notice{border:1px solid #1d4ed8;background:rgba(29,78,216,.18);color:#bfdbfe;border-radius:10px;padding:10px 12px}
 .error{border:1px solid #991b1b;background:rgba(153,27,27,.22);color:#fecaca;border-radius:10px;padding:10px 12px}
-.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:14px 0}
-.info-item{border:1px solid var(--border);background:rgba(5,12,22,.45);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
-.info-item span{color:var(--muted);font-size:12px}
-.info-item b{font-size:14px;word-break:break-all}
+.info-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:12px 0}
+.info-item{border:1px solid var(--border);background:rgba(5,12,22,.45);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.info-item span{color:var(--muted);font-size:11px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info-item b{font-size:13px;line-height:1.4;word-break:break-word}
 .client-status{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:10px;border:1px solid #92400e;background:rgba(146,64,14,.18);color:#fde68a;margin:10px 0 16px}
 .client-status.ok{border-color:#166534;background:rgba(22,101,52,.22);color:#86efac}
 .client-status .dot{width:10px;height:10px;border-radius:50%;background:currentColor;display:inline-block;box-shadow:0 0 10px currentColor}
@@ -45,11 +45,11 @@ pre.cmd{margin:10px 0 6px;padding:12px;border-radius:10px;background:var(--code)
 .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
 .install-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
 .big-ok{width:54px;height:54px;border-radius:50%;background:rgba(34,197,94,.18);border:1px solid #166534;color:#86efac;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
-.traffic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:14px 0}
-.traffic-card{border:1px solid var(--border);border-radius:12px;padding:13px 14px;background:rgba(4,10,19,.45);display:flex;flex-direction:column;gap:3px}
-.traffic-card span{color:var(--muted);font-size:12px}
-.traffic-card b{font-size:21px;letter-spacing:.2px}
-.traffic-card small{color:var(--muted);font-size:11px}
+.traffic-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.traffic-card{border:1px solid var(--border);border-radius:10px;padding:8px 10px;background:rgba(4,10,19,.45);display:flex;flex-direction:column;gap:1px;min-width:0}
+.traffic-card span{color:var(--muted);font-size:11px;line-height:1.35}
+.traffic-card b{font-size:17px;line-height:1.35;letter-spacing:.2px}
+.traffic-card small{color:var(--muted);font-size:10px;line-height:1.4;word-break:break-word}
 .success-box{border-top:1px solid var(--border);margin-top:18px;padding-top:14px}
 .logs-card{padding-bottom:16px}
 .logs-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
@@ -61,4 +61,6 @@ pre.logs{margin:0;height:430px;overflow:auto;padding:14px;border-radius:12px;bac
 .log-line-ok{color:#86efac}
 code{background:#0a1525;border:1px solid #1a2d47;padding:1px 5px;border-radius:5px;font-size:12px}
 .toast{position:fixed;right:24px;bottom:24px;z-index:100;padding:10px 16px;border-radius:10px;border:1px solid #1d4ed8;background:rgba(15,23,42,.96);color:#bfdbfe;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+@media(max-width:900px){.info-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.traffic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.topbar{padding:16px;align-items:flex-start;flex-direction:column}.card{padding:16px}.logs-head{align-items:flex-start;flex-direction:column}}
+@media(max-width:520px){.info-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.traffic-grid{grid-template-columns:1fr}}
