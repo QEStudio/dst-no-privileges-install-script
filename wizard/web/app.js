@@ -33,6 +33,7 @@ createApp({
       logs: [],
       logNext: 0,
       autoScroll: true,
+      clientOS: 'linux',
       busy: false,
       statePolling: false,
       logsPolling: false,

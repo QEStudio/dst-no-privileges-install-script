@@ -51,46 +51,57 @@
       <p v-if="error" class="error">{{ error }}</p>
     </section>
 
-    <section v-if="state.phase === 'waiting_client' || (state.phase === 'recovering' && state.mode === 'client')" class="card">
-      <h2>{{ state.phase === 'waiting_client' ? '第一步：配置客户端作为出口节点' : '出口客户端已断开：请重新运行客户端配置脚本' }}</h2>
-      <p class="muted">服务器已经在 <b>UDP {{ state.server_port }}</b> 开放 EasyTier 端口。请在客户端运行下面的快速配置脚本，加载服务器提供的配置文件。</p>
-      <div class="warning">
-        <b>重要提示：</b>客户端开始运行后，请不要断开互联网、不要休眠、不要关机或停止脚本。否则服务器会尝试恢复，恢复失败累计后会回滚安装。
+    <section v-if="state.phase === 'waiting_client' || (state.phase === 'recovering' && state.mode === 'client')" class="card waiting-card">
+      <div class="wait-head">
+        <div>
+          <h2>{{ state.phase === 'waiting_client' ? '配置出口客户端' : '出口客户端已断开' }}</h2>
+          <p class="muted small">{{ state.phase === 'waiting_client' ? '在客户端运行下方命令，连接成功后自动开始安装。' : '请重新运行客户端命令以恢复下载。' }}</p>
+        </div>
+        <div class="client-status" :class="{ ok: state.client_connected }">
+          <span class="dot"></span>
+          {{ state.client_connected ? '已连接，即将开始安装' : '等待客户端连接' }}
+        </div>
+      </div>
+
+      <div class="warning compact">
+        客户端运行后请保持联网，不要休眠、关机或关闭终端；断线会自动尝试恢复。
       </div>
 
       <div class="info-grid">
         <div class="info-item"><span>EasyTier 网络</span><b>{{ state.network.name || '-' }}</b></div>
         <div class="info-item"><span>服务器虚拟 IP</span><b>{{ state.network.server_ip || '-' }}</b></div>
-        <div class="info-item"><span>客户端出口虚拟 IP</span><b>{{ state.network.client_ip || '-' }}</b></div>
+        <div class="info-item"><span>客户端出口 IP</span><b>{{ state.network.client_ip || '-' }}</b></div>
         <div class="info-item"><span>UDP 端口</span><b>{{ state.server_port }}</b></div>
       </div>
 
-      <div class="client-status" :class="{ ok: state.client_connected }">
-        <span class="dot"></span>
-        {{ state.client_connected ? '出口客户端已连接，正在自动开始安装...' : '等待出口客户端连接...' }}
+      <div class="os-tabs">
+        <button class="os-tab" :class="{ active: clientOS === 'linux' }" @click="clientOS = 'linux'">Linux</button>
+        <button class="os-tab" :class="{ active: clientOS === 'windows' }" @click="clientOS = 'windows'">Windows</button>
+        <span class="os-links">
+          <a :href="configUrl">配置文件</a>
+          <template v-if="clientOS === 'linux'"> · <a :href="scriptShUrl">配置脚本</a></template>
+          <template v-else> · <a :href="scriptPs1Url">配置脚本</a></template>
+        </span>
       </div>
 
-      <div class="step">
+      <div v-if="clientOS === 'linux'" class="step client-step">
         <div class="step-head">
-          <h3>Linux 客户端快速配置</h3>
+          <h3>Linux 快速配置</h3>
           <button class="btn small" @click="copy(commands.linux)">复制命令</button>
         </div>
         <pre class="cmd">{{ commands.linux }}</pre>
-        <p class="muted small">也可以单独下载：<a :href="configUrl">客户端配置文件</a> · <a :href="scriptShUrl">Linux 配置脚本</a>。EasyTier 主程序由脚本从发布源单独下载，不由本临时服务托管。</p>
       </div>
-
-      <div class="step">
+      <div v-else class="step client-step">
         <div class="step-head">
-          <h3>Windows 客户端快速配置（在 PowerShell 中运行）</h3>
+          <h3>Windows 快速配置（PowerShell）</h3>
           <button class="btn small" @click="copy(commands.windows)">复制命令</button>
         </div>
         <pre class="cmd">{{ commands.windows }}</pre>
-        <p class="muted small">也可以单独下载：<a :href="scriptPs1Url">Windows 配置脚本</a>。在 PowerShell 中运行即可。</p>
       </div>
 
-      <div class="actions">
-        <button class="btn" :disabled="busy" @click="trigger">重新检查 / 继续触发安装</button>
-        <span class="muted small">客户端连接成功并加载配置后，页面会自动显示就绪并开始下载；也可以手动点击继续触发。</span>
+      <div class="actions compact">
+        <button class="btn small" :disabled="busy" @click="trigger">重新检查 / 继续触发</button>
+        <span class="muted small">EasyTier 主程序由脚本单独下载。</span>
       </div>
       <p v-if="error" class="error">{{ error }}</p>
     </section>

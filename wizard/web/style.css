@@ -150,6 +150,30 @@ h3{margin:0 0 8px;font-size:16px;letter-spacing:-.01em}
 .client-status .dot{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block;box-shadow:0 0 12px currentColor;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.45;transform:scale(.88)}}
 
+.waiting-card{padding:20px 24px}
+.wait-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:10px}
+.wait-head h2{margin:0 0 2px;font-size:19px}
+.wait-head .client-status{margin:0;padding:6px 12px;font-size:12px;flex-shrink:0;white-space:nowrap}
+.waiting-card .warning.compact{padding:8px 11px;margin:10px 0;font-size:12px;line-height:1.5;border-radius:11px}
+.waiting-card .info-grid{margin:10px 0}
+.os-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:12px 0 8px}
+.os-tab{
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.045);color:var(--muted);
+  padding:5px 12px;border-radius:999px;font-size:12px;font-family:inherit;cursor:pointer;
+  transition:all .18s ease;box-shadow:var(--glass-highlight);
+}
+.os-tab:hover{color:var(--text);background:rgba(255,255,255,.085)}
+.os-tab.active{
+  color:#06231f;font-weight:700;border-color:rgba(255,255,255,.28);
+  background:linear-gradient(135deg,#5eead4,#34d399);
+  box-shadow:0 6px 18px rgba(45,212,191,.22),inset 0 1px 0 rgba(255,255,255,.45);
+}
+.os-links{margin-left:auto;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.client-step{margin:0;padding:12px 13px}
+.client-step .step-head h3{font-size:14px;margin:0}
+.client-step pre.cmd{margin:8px 0 0}
+.waiting-card .actions.compact{margin-top:10px;gap:10px}
+
 .step{
   border:1px solid rgba(255,255,255,.085);border-radius:14px;padding:14px;margin:12px 0;
   background:rgba(255,255,255,.032);
@@ -227,6 +251,8 @@ code{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padd
   .topbar-right{align-self:stretch;justify-content:space-between}
   .card{padding:16px;border-radius:16px}
   .logs-head{align-items:flex-start;flex-direction:column}
+  .wait-head{flex-wrap:wrap}
+  .os-links{margin-left:0;width:100%}
   .log-modal-backdrop{padding:16px}
   .log-modal{max-height:calc(100vh - 32px)}
 }
