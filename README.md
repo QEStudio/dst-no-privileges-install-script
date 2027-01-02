@@ -61,6 +61,32 @@ bash /path/to/install.sh
 
 脚本可重复执行：已存在的静态工具、i386 运行库、SteamCMD 和 DST 运行库会跳过重复准备，DST 服务端会通过 SteamCMD 校验/更新。
 
+## 一条命令部署
+
+新实例上以 root 执行一条命令即可完成全部部署：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/QEStudio/dst-no-privileges-install-script/main/bootstrap.sh | bash
+```
+
+`bootstrap.sh` 会把安装脚本（共 5 个文件，约 6MB）下载到 `/home/container/dst-installer/`，然后以默认全量阶段 `base,game,panel` 执行其中的 `install.sh`；其余资源全部由 `install.sh` 从互联网下载（GitHub Release / Steam CDN / Debian 镜像，面板 `dmp` 与 EasyTier 二进制同样走 `GITHUB_MIRROR` 并做 SHA256 校验）。只装面板等子集时先设置环境变量：
+
+```bash
+export DST_INSTALL_STAGES=panel
+curl -fsSL https://raw.githubusercontent.com/QEStudio/dst-no-privileges-install-script/main/bootstrap.sh | bash
+```
+
+网络需要 GitHub 镜像时（第一条命令里的地址也要拼镜像前缀，同时 export 给后续下载用）：
+
+```bash
+export GITHUB_MIRROR=https://ghfast.top/
+curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/QEStudio/dst-no-privileges-install-script/main/bootstrap.sh | bash
+```
+
+只预置脚本、暂不安装：`export DST_BOOTSTRAP_ONLY_DOWNLOAD=1` 后再运行上面的命令。
+
+前提与 `install.sh` 相同：root、Debian 12+、x86_64、`/home/container` 可写、存在 `container` 用户，基础镜像自带 `curl`/`wget` 与 `tar`。部署完成后别忘了把 `bash /home/container/startup.sh` 加入容器 `start.sh`（见下文），安装结束时脚本也会打印这条指引。
+
 ## 安装阶段与 DMP 面板
 
 脚本启动时会引导选择安装阶段（三个阶段可自由组合）：
@@ -182,6 +208,7 @@ bash /path/to/install.sh
 │   └── certpreload64.so             预编译 x86_64 动态库
 ├── wizard/                          Go + Vue 图形化安装向导（EasyTier 客户端出口）
 ├── wide-term.sh                     把终端宽度设为很长的2048列小工具
+├── bootstrap.sh                     一条命令部署入口（下载脚本并执行安装）
 ├── test/
 │   └── Dockerfile                   Debian 12 测试镜像
 ├── dst-install.conf.example         代理/镜像配置示例
