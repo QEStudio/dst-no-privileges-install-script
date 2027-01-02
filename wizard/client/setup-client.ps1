@@ -84,7 +84,7 @@ if (-not $ZipUrl) {
     $apiUrl = MirrorUrl $apiUrl
     Log "查询 EasyTier 发布信息: $apiUrl"
     $apiJsonPath = Join-Path $work 'release.json'
-    DownloadFile $apiUrl $apiJsonPath $true
+    DownloadFile $apiUrl $apiJsonPath $false
     try {
         $rel = Get-Content -Raw -Encoding UTF8 $apiJsonPath | ConvertFrom-Json
         $asset = $rel.assets | Where-Object { $_.name -match "^easytier-windows-$arch(?:-.*)?\.zip$" } | Select-Object -First 1

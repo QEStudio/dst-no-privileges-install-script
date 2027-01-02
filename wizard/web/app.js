@@ -74,7 +74,7 @@ createApp({
       const shPrefix = shEnv.length ? shEnv.join(' ') + ' ' : '';
       const psPrefix = psEnv.length ? psEnv.join('; ') + '; ' : '';
       const linux = `curl -fsSL '${shellQuote(this.scriptShUrl)}' -o /tmp/dst-client-setup.sh && ${shPrefix}bash /tmp/dst-client-setup.sh --config-url '${cfg}'`;
-      const windows = `${psPrefix}iwr '${psQuote(this.scriptPs1Url)}' -OutFile "$env:TEMP\\dst-client-setup.ps1"; & "$env:TEMP\\dst-client-setup.ps1" -ConfigUrl '${psCfg}'`;
+      const windows = `${psPrefix}iwr '${psQuote(this.scriptPs1Url)}' -OutFile "$env:TEMP\\dst-client-setup.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\dst-client-setup.ps1" -ConfigUrl '${psCfg}'`;
       return { linux, windows };
     },
     displayTraffic() {
