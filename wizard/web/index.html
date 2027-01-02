@@ -72,6 +72,12 @@
         <div class="info-item"><span>服务器虚拟 IP</span><b>{{ state.network.server_ip || '-' }}</b></div>
         <div class="info-item"><span>客户端出口 IP</span><b>{{ state.network.client_ip || '-' }}</b></div>
         <div class="info-item"><span>UDP 端口</span><b>{{ state.server_port }}</b></div>
+        <div class="info-item ip-item">
+          <span>公网 IP
+            <button type="button" class="ip-refresh" :disabled="ipRefreshing" @click="refreshPublicIP" title="重新识别公网 IP">{{ ipRefreshing ? '...' : '↻' }}</button>
+          </span>
+          <b>{{ state.public_ip || (state.public_ip_status === 'detecting' ? '检测中...' : '未识别') }}</b>
+        </div>
       </div>
 
       <div class="os-tabs">

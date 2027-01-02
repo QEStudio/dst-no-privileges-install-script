@@ -180,6 +180,13 @@ func (a *App) handleAuthed(w http.ResponseWriter, r *http.Request, sub string) {
 			return
 		}
 		writeJSON(w, http.StatusOK, a.fullState())
+	case "api/refresh-public-ip":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		a.refreshPublicIP(r.Context())
+		writeJSON(w, http.StatusOK, a.fullState())
 	case "client/easytier-client.toml", "api/client-config":
 		a.mu.Lock()
 		et := a.easytier
@@ -188,10 +195,7 @@ func (a *App) handleAuthed(w http.ResponseWriter, r *http.Request, sub string) {
 			http.Error(w, "EasyTier 尚未初始化", http.StatusServiceUnavailable)
 			return
 		}
-		host := a.cfg.PublicHost
-		if host == "" {
-			host = r.Host
-		}
+		host := a.clientConnectHost(r.Host)
 		a.setObservedHost(host)
 		toml := et.clientConfigTOML(host)
 		w.Header().Set("Content-Type", "application/toml; charset=utf-8")

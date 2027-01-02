@@ -29,20 +29,17 @@ func (a *App) setObservedHost(host string) {
 }
 
 func (a *App) probeHost() string {
-	if h := strings.TrimSpace(a.cfg.PublicHost); h != "" {
-		h = strings.TrimPrefix(h, "http://")
-		h = strings.TrimPrefix(h, "https://")
-		if i := strings.IndexByte(h, '/'); i >= 0 {
-			h = h[:i]
-		}
-		if hh, _, err := net.SplitHostPort(h); err == nil {
-			h = hh
-		}
-		return strings.Trim(h, "[]")
+	if h := normalizeHostInput(a.cfg.PublicHost); h != "" {
+		return h
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.observedHost
+	ip := a.publicIP
+	observed := a.observedHost
+	a.mu.Unlock()
+	if ip != "" {
+		return ip
+	}
+	return observed
 }
 
 func (a *App) clientConnectedNow() bool {
@@ -669,19 +666,15 @@ func detectLocalIP() string {
 }
 
 func (a *App) publicURLHost() string {
-	host := a.cfg.PublicHost
+	host := normalizeHostInput(a.cfg.PublicHost)
+	if host == "" {
+		a.mu.Lock()
+		host = a.publicIP
+		a.mu.Unlock()
+	}
 	if host == "" {
 		host = detectLocalIP()
 	}
-	host = strings.TrimPrefix(host, "http://")
-	host = strings.TrimPrefix(host, "https://")
-	if idx := strings.LastIndex(host, "/"); idx >= 0 {
-		host = host[:idx]
-	}
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}

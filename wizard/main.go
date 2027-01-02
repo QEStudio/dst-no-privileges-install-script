@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -49,6 +50,8 @@ func main() {
 	app.logf("已尝试将终端宽度设置为宽屏模式 (COLUMNS=2048)")
 	app.logf("临时页面监听 TCP :%d，EasyTier 使用 UDP :%d", cfg.Port, cfg.Port)
 	app.logf("安装脚本: %s", cfg.InstallScript)
+	app.logf("正在识别服务器公网 IP ...")
+	app.refreshPublicIP(context.Background())
 	app.printAccessLink()
 
 	sigCh := make(chan os.Signal, 2)

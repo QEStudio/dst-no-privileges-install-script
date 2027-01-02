@@ -207,6 +207,7 @@ USE_MOCK=1 bash test/start-wizard-docker.sh
 - 临时服务使用 `SERVER_PORT`：TCP 提供隐藏 Token 页面，UDP 供 EasyTier 客户端连接并作为下载出口。
 - 未授权访问或错误路径只展示“饥荒服务器正在安装”状态页（开始时间、时长、状态、EasyTier 流量概览）。
 - 支持服务器网络直连或 EasyTier 客户端出口下载；客户端主程序从 `QEStudio/EasyTier` Release/镜像单独下载，不由临时服务托管。
+- 启动时自动识别服务器公网 IP（结果用于访问链接和客户端 EasyTier 配置，页面显示并可手动点击刷新）；显式设置 `DST_PUBLIC_HOST` 时优先使用该值。
 - 支持客户端断线恢复、安装失败重试、恢复成功重置错误计数、连续失败回滚并重置状态，以及最终流量统计和完整日志报告。
 
 ```bash

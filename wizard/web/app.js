@@ -34,6 +34,7 @@ createApp({
       logNext: 0,
       autoScroll: true,
       clientOS: 'linux',
+      ipRefreshing: false,
       busy: false,
       statePolling: false,
       logsPolling: false,
@@ -114,6 +115,27 @@ createApp({
     phaseLabel(p) { return PHASE_LABEL[p] || p || '-'; },
     openLogs() {
       this.logModalOpen = true;
+    },
+    async refreshPublicIP() {
+      if (this.ipRefreshing) return;
+      this.ipRefreshing = true;
+      this.error = '';
+      try {
+        const resp = await fetch('api/refresh-public-ip', { method: 'POST', cache: 'no-store' });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          this.error = data.error || `请求失败 (${resp.status})`;
+          return;
+        }
+        if (data && data.phase) this.state = data;
+        const msg = data.public_ip ? `已识别公网 IP: ${data.public_ip}` : '未识别到公网 IP';
+        this.notice = msg;
+        setTimeout(() => { if (this.notice === msg) this.notice = ''; }, 2500);
+      } catch (e) {
+        this.error = '公网 IP 检测失败: ' + e.message;
+      } finally {
+        this.ipRefreshing = false;
+      }
     },
     closeLogs() {
       this.logModalOpen = false;

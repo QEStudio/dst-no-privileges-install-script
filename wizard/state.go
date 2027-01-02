@@ -74,6 +74,8 @@ type App struct {
 	clientConnected bool
 	easytierReady   bool
 	observedHost    string
+	publicIP        string
+	publicIPStatus  string
 	network         NetworkConfig
 	networkReady    bool
 
@@ -117,15 +119,16 @@ func newApp(cfg Config) (*App, error) {
 		return nil, err
 	}
 	a := &App{
-		cfg:         cfg,
-		phase:       phaseIdle,
-		token:       randomToken(24),
-		startedAt:   time.Now(),
-		maxAttempts: cfg.MaxAttempts,
-		logFile:     f,
-		done:        make(chan struct{}),
-		triggerCh:   make(chan struct{}, 1),
-		autoExit:    cfg.AutoExit,
+		cfg:            cfg,
+		phase:          phaseIdle,
+		token:          randomToken(24),
+		startedAt:      time.Now(),
+		maxAttempts:    cfg.MaxAttempts,
+		logFile:        f,
+		done:           make(chan struct{}),
+		triggerCh:      make(chan struct{}, 1),
+		autoExit:       cfg.AutoExit,
+		publicIPStatus: "detecting",
 	}
 	return a, nil
 }
@@ -285,8 +288,21 @@ func (a *App) publicStateLocked() map[string]any {
 			installElapsed = 0
 		}
 	}
+	publicIP := a.publicIP
+	publicIPStatus := a.publicIPStatus
+	if publicIP == "" {
+		if h := normalizeHostInput(a.cfg.PublicHost); h != "" {
+			publicIP = h
+			publicIPStatus = "config"
+		}
+	}
+	if publicIPStatus == "" {
+		publicIPStatus = "detecting"
+	}
 	m := map[string]any{
 		"phase":              a.phase,
+		"public_ip":          publicIP,
+		"public_ip_status":   publicIPStatus,
 		"mode":               a.mode,
 		"message":            a.message,
 		"error":              a.errorMsg,
