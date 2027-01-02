@@ -1,4 +1,4 @@
-# Quick EasyTier exit-node client setup for Windows.
+﻿# Quick EasyTier exit-node client setup for Windows.
 # Downloads the server-provided client config from the temporary wizard URL,
 # then separately downloads the EasyTier core binary from the GitHub release
 # or configured mirror, and runs it in the foreground.
@@ -9,6 +9,7 @@ param(
     [string]$ReleaseTag = $env:EASYTIER_RELEASE_TAG
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 if (-not $ReleaseTag) { $ReleaseTag = 'latest' }
 

@@ -98,6 +98,8 @@ EASYTIER_ZIP_URL=https://example.com/easytier-linux-x86_64-v2.7.2-dmp.1.zip bash
 
 脚本会提示用户**不要断开网络、不要休眠/关机/停止脚本**，下载配置后在前台运行 EasyTier；用户停止客户端会导致服务器进入恢复流程。
 
+Windows 脚本以 UTF-8 with BOM 保存，兼容 Windows PowerShell 5.1；已在 Windows 10（2GB 内存虚拟机、PowerShell 5.1）中验证配置/脚本下载、EasyTier 独立下载、出口节点连接及代理流量转发。
+
 ## 文件结构
 
 ```text
