@@ -172,6 +172,22 @@ docker run --rm --read-only \
 
 `--read-only` 用于验证脚本在根文件系统不可写、仅 `/home/container` 可写的环境下也能完成安装。完整安装需要从 Steam 下载约数 GB 的 DST 服务端文件。
 
+### 手动测试图形化向导（Docker）
+
+可以一键启动一个只读 Debian 12 测试容器，默认使用快速 mock 安装脚本验证 UI、EasyTier 出口和代理桥：
+
+```bash
+bash test/start-wizard-docker.sh
+```
+
+脚本会打印隐藏 Token 页面地址，保持容器运行供手工测试。按页面提示点击安装模式并运行快速配置命令即可。测试完成后清理：
+
+```bash
+bash test/start-wizard-docker.sh cleanup
+```
+
+需要测试真实安装流程时加 `USE_REAL_INSTALL=1`（会下载 SteamCMD、运行库和 DST 服务端）。
+
 ## 注意事项
 
 - 脚本依赖 Debian 12 的软件包版本通配（如 `libc6_2.36-*`、`libstdc++6_12.*` 等）；若未来 Debian 12 仓库版本变化导致找不到匹配包，需更新 `install.sh` 中的正则。
