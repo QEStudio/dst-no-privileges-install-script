@@ -36,6 +36,7 @@ createApp({
       busy: false,
       statePolling: false,
       logsPolling: false,
+      logModalOpen: false,
       notice: '',
       error: '',
     };
@@ -79,6 +80,9 @@ createApp({
       const windows = `${psPrefix}iwr '${psQuote(this.scriptPs1Url)}' -OutFile "$env:TEMP\\dst-client-setup.ps1"; powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\\dst-client-setup.ps1" -ConfigUrl '${psCfg}'`;
       return { linux, windows };
     },
+    showInlineLogs() {
+      return ['installing', 'recovering', 'success', 'failed'].includes(this.state.phase);
+    },
     displayTraffic() {
       if (this.state.phase === 'success' && this.state.final_traffic && Object.keys(this.state.final_traffic).length) {
         return this.state.final_traffic;
@@ -100,8 +104,28 @@ createApp({
       }).join('');
     },
   },
+  watch: {
+    logModalOpen(open) {
+      if (open) this.$nextTick(() => this.scrollLogs());
+    },
+  },
   methods: {
     phaseLabel(p) { return PHASE_LABEL[p] || p || '-'; },
+    openLogs() {
+      this.logModalOpen = true;
+    },
+    closeLogs() {
+      this.logModalOpen = false;
+    },
+    scrollLogs() {
+      if (!this.autoScroll) return;
+      [this.$refs.logBox, this.$refs.modalLogBox].forEach((el) => {
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+    },
+    onKeydown(e) {
+      if (e.key === 'Escape' && this.logModalOpen) this.closeLogs();
+    },
     formatBytes(n) {
       n = Number(n || 0);
       if (!n) return '0 B';
@@ -202,11 +226,7 @@ createApp({
           this.logs.push(...data.lines);
           if (this.logs.length > 6000) this.logs.splice(0, this.logs.length - 6000);
           if (typeof data.next === 'number') this.logNext = data.next;
-          this.$nextTick(() => {
-            if (this.autoScroll && this.$refs.logBox) {
-              this.$refs.logBox.scrollTop = this.$refs.logBox.scrollHeight;
-            }
-          });
+          this.$nextTick(() => this.scrollLogs());
         } else if (typeof data.next === 'number') {
           this.logNext = data.next;
         }
@@ -217,9 +237,13 @@ createApp({
     },
   },
   mounted() {
+    window.addEventListener('keydown', this.onKeydown);
     this.pollState();
     this.pollLogs();
     setInterval(() => this.pollState(), 1000);
     setInterval(() => this.pollLogs(), 1000);
+  },
+  beforeUnmount() {
+    window.removeEventListener('keydown', this.onKeydown);
   },
 }).mount('#app');

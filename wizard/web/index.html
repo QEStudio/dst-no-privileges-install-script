@@ -13,8 +13,11 @@
       <h1>饥荒服务器图形化安装向导</h1>
       <p class="sub">EasyTier 客户端出口下载</p>
     </div>
-    <div class="status-pill" :class="'phase-' + state.phase">
-      {{ phaseLabel(state.phase) }}
+    <div class="topbar-right">
+      <button class="btn small log-trigger" @click="openLogs">日志</button>
+      <div class="status-pill" :class="'phase-' + state.phase">
+        {{ phaseLabel(state.phase) }}
+      </div>
     </div>
   </header>
 
@@ -148,7 +151,7 @@
       </div>
     </section>
 
-    <section class="card logs-card">
+    <section v-if="showInlineLogs" class="card logs-card">
       <div class="logs-head">
         <h2>实时终端日志</h2>
         <div class="logs-tools">
@@ -160,6 +163,19 @@
     </section>
     <p v-if="error" class="error">{{ error }}</p>
   </main>
+  <div v-if="logModalOpen" class="log-modal-backdrop" @click.self="closeLogs">
+    <section class="log-modal" role="dialog" aria-modal="true" aria-label="实时终端日志">
+      <div class="logs-head">
+        <h2>实时终端日志</h2>
+        <div class="logs-tools">
+          <label class="toggle"><input type="checkbox" v-model="autoScroll"> 自动滚动</label>
+          <a class="btn small" :href="logDownloadUrl">下载日志</a>
+          <button class="btn small" @click="closeLogs">关闭</button>
+        </div>
+      </div>
+      <pre ref="modalLogBox" class="logs modal-logs" v-html="renderedLogs"></pre>
+    </section>
+  </div>
   <div v-if="notice" class="toast" role="status">{{ notice }}</div>
 </div>
 <script src="vue.global.prod.js"></script>
