@@ -176,7 +176,7 @@
           <a class="btn small" :href="logDownloadUrl">下载日志</a>
         </div>
       </div>
-      <pre ref="logBox" class="logs" v-html="renderedLogs"></pre>
+      <pre ref="logBox" class="logs"></pre>
     </section>
     <p v-if="error" class="error">{{ error }}</p>
   </main>
@@ -190,7 +190,7 @@
           <button class="btn small" @click="closeLogs">关闭</button>
         </div>
       </div>
-      <pre ref="modalLogBox" class="logs modal-logs" v-html="renderedLogs"></pre>
+      <pre ref="modalLogBox" class="logs modal-logs"></pre>
     </section>
   </div>
   <div v-if="notice" class="toast" role="status">{{ notice }}</div>

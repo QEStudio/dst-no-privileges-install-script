@@ -9,8 +9,27 @@ const PHASE_LABEL = {
   failed: '安装失败',
 };
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MAX_LOG_LINES = 2000;
+
+function logLineClass(raw) {
+  const text = raw || '';
+  let cls = 'log-line';
+  if (text.includes('==>dmp@@ 安装失败') || (text.includes('[dst-wizard') && (text.includes('失败') || text.includes('断开') || text.includes('错误')))) {
+    cls += ' log-line-error';
+  } else if (text.includes('==>dmp@@ 安装完成') || text.includes('安装完成') || text.includes('恢复成功')) {
+    cls += ' log-line-ok';
+  } else if (text.startsWith('[dst-wizard')) {
+    cls += ' log-line-wizard';
+  }
+  return cls;
+}
+
+function makeLogElement(line) {
+  const el = document.createElement('div');
+  const text = line && line.text ? line.text : '';
+  el.className = logLineClass(text);
+  el.textContent = text || '\u00a0';
+  return el;
 }
 
 function shellQuote(s) {
@@ -91,28 +110,49 @@ createApp({
       }
       return this.state.traffic || {};
     },
-    renderedLogs() {
-      return this.logs.map((line) => {
-        let cls = 'log-line';
-        const text = line.text || '';
-        if (text.includes('==>dmp@@ 安装失败') || text.includes('[dst-wizard') && (text.includes('失败') || text.includes('断开') || text.includes('错误'))) {
-          cls += ' log-line-error';
-        } else if (text.includes('==>dmp@@ 安装完成') || text.includes('安装完成') || text.includes('恢复成功')) {
-          cls += ' log-line-ok';
-        } else if (text.startsWith('[dst-wizard')) {
-          cls += ' log-line-wizard';
-        }
-        return `<div class="${cls}">${escapeHtml(text) || '&nbsp;'}</div>`;
-      }).join('');
-    },
   },
   watch: {
     logModalOpen(open) {
-      if (open) this.$nextTick(() => this.scrollLogs());
+      if (open) {
+        this.$nextTick(() => {
+          this.renderLogContainer(this.$refs.modalLogBox);
+          this.scrollLogs();
+        });
+      }
+    },
+    showInlineLogs(show) {
+      if (show) {
+        this.$nextTick(() => {
+          this.renderLogContainer(this.$refs.logBox);
+          this.scrollLogs();
+        });
+      }
     },
   },
   methods: {
     phaseLabel(p) { return PHASE_LABEL[p] || p || '-'; },
+    buildLogFragment(lines) {
+      const frag = document.createDocumentFragment();
+      for (const line of lines) frag.appendChild(makeLogElement(line));
+      return frag;
+    },
+    renderLogContainer(el) {
+      if (!el) return;
+      el.replaceChildren();
+      if (this.logs.length) el.appendChild(this.buildLogFragment(this.logs));
+    },
+    appendToLogContainers(lines) {
+      const containers = [this.$refs.logBox, this.$refs.modalLogBox].filter(Boolean);
+      for (const el of containers) {
+        el.appendChild(this.buildLogFragment(lines));
+        while (el.childElementCount > MAX_LOG_LINES) el.removeChild(el.firstElementChild);
+      }
+    },
+    clearLogContainers() {
+      [this.$refs.logBox, this.$refs.modalLogBox].forEach((el) => {
+        if (el) el.replaceChildren();
+      });
+    },
     openLogs() {
       this.logModalOpen = true;
     },
@@ -220,7 +260,7 @@ createApp({
       this.pollState();
     },
     async pollState() {
-      if (this.statePolling) return;
+      if (this.statePolling || document.hidden) return;
       this.statePolling = true;
       try {
         const resp = await fetch('api/state', { cache: 'no-store' });
@@ -234,7 +274,7 @@ createApp({
       }
     },
     async pollLogs() {
-      if (this.logsPolling) return;
+      if (this.logsPolling || document.hidden) return;
       this.logsPolling = true;
       try {
         const resp = await fetch(`api/logs?since=${this.logNext}`, { cache: 'no-store' });
@@ -243,12 +283,15 @@ createApp({
         if (typeof data.next === 'number' && data.next < this.logNext) {
           this.logs = [];
           this.logNext = 0;
+          this.clearLogContainers();
           return;
         }
         if (data.lines && data.lines.length) {
-          this.logs.push(...data.lines);
-          if (this.logs.length > 6000) this.logs.splice(0, this.logs.length - 6000);
+          const lines = data.lines.length > MAX_LOG_LINES ? data.lines.slice(-MAX_LOG_LINES) : data.lines;
+          this.logs.push(...lines);
+          if (this.logs.length > MAX_LOG_LINES) this.logs.splice(0, this.logs.length - MAX_LOG_LINES);
           if (typeof data.next === 'number') this.logNext = data.next;
+          this.appendToLogContainers(lines);
           this.$nextTick(() => this.scrollLogs());
         } else if (typeof data.next === 'number') {
           this.logNext = data.next;
