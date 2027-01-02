@@ -2,12 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	_ "embed"
 	"io"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 )
+
+//go:embed ca-certificates.crt
+var embeddedCABundle []byte
 
 var publicIPEndpoints = []string{
 	"https://api.ipify.org",
@@ -61,6 +67,11 @@ func fetchPublicIP(ctx context.Context, client *http.Client, endpoint string) st
 func detectPublicIP(parent context.Context) string {
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
 	defer cancel()
+	roots, err := x509.SystemCertPool()
+	if err != nil || roots == nil {
+		roots = x509.NewCertPool()
+	}
+	roots.AppendCertsFromPEM(embeddedCABundle)
 	client := &http.Client{
 		Timeout: 4 * time.Second,
 		Transport: &http.Transport{
@@ -68,6 +79,7 @@ func detectPublicIP(parent context.Context) string {
 			TLSHandshakeTimeout:   2 * time.Second,
 			ResponseHeaderTimeout: 2 * time.Second,
 			IdleConnTimeout:       2 * time.Second,
+			TLSClientConfig:       &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
 		},
 	}
 	ch := make(chan string, len(publicIPEndpoints))
