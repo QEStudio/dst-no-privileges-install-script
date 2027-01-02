@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 启动一个 Debian 12 只读 Docker 容器用于手动测试图形化安装向导。
 # 用法:
-#   bash test/start-wizard-docker.sh            # 启动（默认使用 mock 安装脚本，快速验证向导/代理/UI）
+#   bash test/start-wizard-docker.sh            # 启动（默认运行真实 install.sh，会下载 SteamCMD/运行库/DST）
 #   bash test/start-wizard-docker.sh cleanup    # 清理容器和临时文件
 # 可选环境变量:
 #   SERVER_PORT=18080           指定端口（默认自动寻找空闲的 TCP+UDP 端口）
-#   USE_REAL_INSTALL=1          使用真实 install.sh（会下载 SteamCMD/运行库/DST，耗时且占用数 GB）
+#   USE_MOCK=1                  使用 mock 安装脚本，仅快速验证 UI/EasyTier/代理桥（非真实安装）
 #   MOCK_DELAY=5                mock 安装脚本模拟耗时秒数
 set -euo pipefail
 
@@ -100,12 +100,12 @@ echo "==>dmp@@ 安装完成 @@dmp<=="
 MOCK
 chmod +x "$STATE_DIR/testfiles/mock.sh"
 
-if [[ "${USE_REAL_INSTALL:-0}" == "1" ]]; then
+if [[ "${USE_MOCK:-0}" == "1" ]]; then
+    INSTALL_SCRIPT="/opt/test/mock.sh"
+    log "使用 mock 安装脚本（快速验证 UI、EasyTier 出口与代理桥；非真实安装）"
+else
     INSTALL_SCRIPT="/repo/install.sh"
     log "使用真实 install.sh（将下载 SteamCMD/DST 等，可能耗时较长）"
-else
-    INSTALL_SCRIPT="/opt/test/mock.sh"
-    log "使用 mock 安装脚本（快速验证 UI、EasyTier 出口与代理桥）"
 fi
 
 CID="$(docker run -d --name "$NAME" --read-only \
@@ -158,6 +158,7 @@ cat <<INFO
 4. 客户端连接后页面会自动进入“正在安装”→“安装完成”，可查看实时日志、
    流量统计、最终报告路径，并点击“下载日志”。
 5. 如需测试直连模式：先执行下面清理命令，再重新运行本脚本并在页面点击“开始直接安装”。
+6. 只想快速看 UI/代理流程而不下载真实 DST：加 USE_MOCK=1 启动。
 
 清理测试环境:
   bash test/start-wizard-docker.sh cleanup

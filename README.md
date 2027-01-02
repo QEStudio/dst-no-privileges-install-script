@@ -174,7 +174,7 @@ docker run --rm --read-only \
 
 ### 手动测试图形化向导（Docker）
 
-可以一键启动一个只读 Debian 12 测试容器，默认使用快速 mock 安装脚本验证 UI、EasyTier 出口和代理桥：
+可以一键启动一个只读 Debian 12 测试容器，默认运行真实 `install.sh`，通过向导完成实际安装流程（会下载 SteamCMD、运行库和数 GB 的 DST 服务端）：
 
 ```bash
 bash test/start-wizard-docker.sh
@@ -186,7 +186,11 @@ bash test/start-wizard-docker.sh
 bash test/start-wizard-docker.sh cleanup
 ```
 
-需要测试真实安装流程时加 `USE_REAL_INSTALL=1`（会下载 SteamCMD、运行库和 DST 服务端）。
+只想快速验证 UI、EasyTier 出口和代理桥而不下载真实 DST 时，使用 mock 模式：
+
+```bash
+USE_MOCK=1 bash test/start-wizard-docker.sh
+```
 
 ## 注意事项
 
