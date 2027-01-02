@@ -160,6 +160,7 @@
     </section>
     <p v-if="error" class="error">{{ error }}</p>
   </main>
+  <div v-if="notice" class="toast" role="status">{{ notice }}</div>
 </div>
 <script src="vue.global.prod.js"></script>
 <script src="app.js"></script>

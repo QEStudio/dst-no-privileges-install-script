@@ -34,6 +34,8 @@ createApp({
       logNext: 0,
       autoScroll: true,
       busy: false,
+      statePolling: false,
+      logsPolling: false,
       notice: '',
       error: '',
     };
@@ -165,21 +167,28 @@ createApp({
     },
     async trigger() {
       this.busy = true;
+      this.error = '';
       await this.request('api/trigger', 'POST');
       this.busy = false;
       this.pollState();
     },
     async pollState() {
+      if (this.statePolling) return;
+      this.statePolling = true;
       try {
         const resp = await fetch('api/state', { cache: 'no-store' });
         if (resp.ok) {
           const data = await resp.json();
           this.state = data;
-          this.error = '';
         }
-      } catch (e) {}
+      } catch (e) {
+      } finally {
+        this.statePolling = false;
+      }
     },
     async pollLogs() {
+      if (this.logsPolling) return;
+      this.logsPolling = true;
       try {
         const resp = await fetch(`api/logs?since=${this.logNext}`, { cache: 'no-store' });
         if (!resp.ok) return;
@@ -201,7 +210,10 @@ createApp({
         } else if (typeof data.next === 'number') {
           this.logNext = data.next;
         }
-      } catch (e) {}
+      } catch (e) {
+      } finally {
+        this.logsPolling = false;
+      }
     },
   },
   mounted() {

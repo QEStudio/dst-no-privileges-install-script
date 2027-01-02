@@ -60,4 +60,5 @@ pre.logs{margin:0;height:430px;overflow:auto;padding:14px;border-radius:12px;bac
 .log-line-error{color:#fca5a5}
 .log-line-ok{color:#86efac}
 code{background:#0a1525;border:1px solid #1a2d47;padding:1px 5px;border-radius:5px;font-size:12px}
+.toast{position:fixed;right:24px;bottom:24px;z-index:100;padding:10px 16px;border-radius:10px;border:1px solid #1d4ed8;background:rgba(15,23,42,.96);color:#bfdbfe;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 @media(max-width:720px){.topbar{padding:16px;align-items:flex-start;flex-direction:column}.card{padding:16px}.logs-head{align-items:flex-start;flex-direction:column}}
