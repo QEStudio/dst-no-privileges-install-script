@@ -18,6 +18,10 @@
 #     /home/container/steamcmd
 #   - install/validate the DST dedicated server (app 343050) and the runtime
 #     libraries it needs into /home/container/dst
+#   - optionally install the QEStudio DMP panel (with built-in EasyTier hub)
+#     into /home/container/dmp and generate /home/container/startup.sh;
+#     stages (base/game/panel) are selectable via an interactive prompt
+#     or the DST_INSTALL_STAGES environment variable / config key
 
 set -Eeuo pipefail
 
@@ -52,6 +56,17 @@ DEFAULT_JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux
 JQ_SHA="b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f"
 DEFAULT_CURL_URL="https://github.com/moparisthebest/static-curl/releases/download/v8.21.0/curl-amd64"
 CURL_SHA="e45ae1805ceb3f816e9768fbbaba05d98a2dc9c5577f66395f37660941d88e19"
+
+# DMP panel (QEStudio custom build) + forked EasyTier hub binaries.
+# Pinned releases with SHA256 verification; override with PANEL_URL /
+# PANEL_SHA256 / EASYTIER_CORE_URL / EASYTIER_CLI_URL (+ *_SHA256) env vars.
+DEFAULT_PANEL_URL="https://github.com/QEStudio/dst-management-platform-api/releases/download/panel-dmp21/dmp-linux-amd64"
+PANEL_SHA="2866c558b5e2fe6c59098742dcce09a30625b918cb9668780251f93962fee29f"
+DEFAULT_ET_CORE_URL="https://github.com/QEStudio/EasyTier/releases/download/v2.7.2-dmp.2/easytier-core-linux-x86_64"
+ET_CORE_SHA="bf71a6ce33c1ab1842ca9042a4cf034d63f36c31f485cddaae699f05b8f29b49"
+DEFAULT_ET_CLI_URL="https://github.com/QEStudio/EasyTier/releases/download/v2.7.2-dmp.2/easytier-cli-linux-x86_64"
+ET_CLI_SHA="92ff4f2b7450f81fb37dbe44de75474f9c26435ef8165bf0905ec663f7a2c159"
+PANEL_DIR="$WORK_DIR/dmp"
 
 DEFAULT_STEAMCMD_URLS=(
     "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz"
@@ -113,7 +128,9 @@ load_config() {
             DST_PROXY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|\
             http_proxy|https_proxy|all_proxy|no_proxy|\
             GITHUB_MIRROR|DEBIAN_MIRROR|STEAMCMD_MIRROR|STEAMCMD_URL|\
-            SCREEN_URL|WGET_URL|JQ_URL|CURL_URL)
+            SCREEN_URL|WGET_URL|JQ_URL|CURL_URL|\
+            DST_INSTALL_STAGES|PANEL_URL|PANEL_SHA256|\
+            EASYTIER_CORE_URL|EASYTIER_CLI_URL|EASYTIER_CORE_SHA256|EASYTIER_CLI_SHA256)
                 ;;
             *)
                 log "忽略未知配置项: $key"
@@ -892,6 +909,7 @@ fix_ownership() {
     if id container >/dev/null 2>&1; then
         local path
         for path in "$WORK_DIR/bin" "$WORK_DIR/steamcmd" "$WORK_DIR/dst" \
+                    "$WORK_DIR/dmp" "$WORK_DIR/startup.sh" \
                     "$WORK_DIR/.tmp" "$WORK_DIR/Steam" \
                     "$WORK_DIR/.cache" "$WORK_DIR/.config" "$WORK_DIR/.local"; do
             if [[ -e "$path" ]]; then
@@ -912,12 +930,197 @@ fix_ownership() {
 }
 
 # ---------------------------------------------------------------------------
+# 2. Optional stages: base tools / game / DMP panel (guided selection)
+# ---------------------------------------------------------------------------
+STAGES_CSV=""
+
+stage_enabled() {
+    case ",$STAGES_CSV," in
+        *",$1,"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+choose_stages() {
+    local raw="${DST_INSTALL_STAGES:-}"
+    if [[ -z "$raw" && -t 0 ]]; then
+        printf '\n==> 请选择要安装的阶段（引导安装）\n' >&2
+        printf '    base   基础环境：screen/wget/jq/curl 静态工具与 i386 运行库\n' >&2
+        printf '    game   游戏本体：SteamCMD 与 DST 服务端 (app 343050)\n' >&2
+        printf '    panel  DMP 面板：面板本体 + 内置 EasyTier Hub，并生成 startup.sh\n' >&2
+        printf '请输入阶段列表（逗号或空格分隔，回车 = 全部：base,game,panel）: ' >&2
+        local answer=""
+        if ! IFS= read -r answer; then
+            answer=""
+        fi
+        raw="${answer:-base,game,panel}"
+    fi
+    if [[ -z "$raw" ]]; then
+        # 非交互（管道/图形向导）默认与旧版本一致：仅基础 + 游戏。
+        # 需要面板时设置 DST_INSTALL_STAGES=base,game,panel（向导会透传环境变量）。
+        raw="base,game"
+        log "非交互模式：默认安装阶段为 base,game（设置 DST_INSTALL_STAGES 可包含 panel）"
+    fi
+    raw="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]' | tr -s ' ,;' ',,,' | sed 's/,\+/,/g')"
+    raw="${raw#,}"
+    raw="${raw%,}"
+    [[ -n "$raw" ]] || die "安装阶段列表为空"
+    [[ "$raw" != "all" ]] || raw="base,game,panel"
+    local token
+    local oldIFS="$IFS"
+    IFS=','
+    for token in $raw; do
+        case "$token" in
+            base|game|panel) ;;
+            *) IFS="$oldIFS"; die "未知安装阶段: $token（可选 base,game,panel）" ;;
+        esac
+    done
+    IFS="$oldIFS"
+    STAGES_CSV="$raw"
+    log "安装阶段: $STAGES_CSV"
+}
+
+# Download a panel/EasyTier asset. GitHub URLs go through GITHUB_MIRROR;
+# when a SHA256 pin is available the download is verified against it.
+panel_download() {
+    local url="$1" dest="$2" sha="${3:-}"
+    case "$url" in
+        https://github.com/*) url="$(resolve_github_url "$url")" ;;
+    esac
+    if [[ -n "$sha" ]]; then
+        download_checked "$url" "$dest" "$sha"
+    else
+        fetch_url "$url" "$dest"
+        log "未提供 SHA256，未校验完整性: $url（实际 $(sha256_of "$dest")）"
+    fi
+}
+
+write_startup_sh() {
+    local dest="$WORK_DIR/startup.sh"
+    log "生成启动脚本: $dest"
+    cat > "$dest" <<'PANEL_STARTUP_EOF'
+#!/bin/bash
+# DMP 面板自动启动脚本（由 dst 无特权安装脚本生成）。
+# 在容器启动脚本 start.sh 中加入一行即可随容器启动面板：
+#   bash /home/container/startup.sh
+set -u
+
+WORK_DIR="/home/container"
+PANEL_DIR="$WORK_DIR/dmp"
+PANEL_BIN="$PANEL_DIR/dmp"
+PID_FILE="$PANEL_DIR/panel.pid"
+LOG_FILE="$PANEL_DIR/panel.log"
+
+# 若被 start.sh 以 root 拉起，切换到 container 用户运行（仅切换一次）。
+if [[ "${EUID:-$(id -u)}" -eq 0 && -z "${DMP_PANEL_DROPPED_PRIV:-}" ]] && id container >/dev/null 2>&1; then
+    drop_env=(DMP_PANEL_DROPPED_PRIV=1 "PATH=$PATH" "HOME=$WORK_DIR")
+    [[ -n "${SERVER_PORT:-}" ]] && drop_env+=("SERVER_PORT=$SERVER_PORT")
+    [[ -n "${PANEL_PORT:-}" ]] && drop_env+=("PANEL_PORT=$PANEL_PORT")
+    if command -v setpriv >/dev/null 2>&1; then
+        exec setpriv --reuid=container --regid=container --clear-groups env "${drop_env[@]}" bash "$0" "$@"
+    elif command -v runuser >/dev/null 2>&1; then
+        exec runuser -u container -- env "${drop_env[@]}" bash "$0" "$@"
+    fi
+    echo "[startup] 警告: 以 root 运行且无法切换到 container 用户，请确认 start.sh 的运行用户" >&2
+fi
+
+cd "$WORK_DIR" || exit 1
+export HOME="$WORK_DIR"
+export TMPDIR="$WORK_DIR/.tmp"
+export PATH="$WORK_DIR/bin:$WORK_DIR:$PATH"
+export XDG_CACHE_HOME="$WORK_DIR/.cache"
+export XDG_CONFIG_HOME="$WORK_DIR/.config"
+export XDG_DATA_HOME="$WORK_DIR/.local/share"
+mkdir -p "$TMPDIR" "$WORK_DIR/.cache" "$WORK_DIR/.config" "$WORK_DIR/.local/share" "$PANEL_DIR"
+
+if [[ -f "$PID_FILE" ]]; then
+    old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ "$old_pid" =~ ^[0-9]+$ ]] && kill -0 "$old_pid" 2>/dev/null; then
+        echo "[startup] DMP 面板已在运行 (pid $old_pid)，跳过重复启动"
+        exit 0
+    fi
+fi
+
+# 面板端口：优先容器注入的 SERVER_PORT，否则 PANEL_PORT，再否则 8080。
+PORT="${SERVER_PORT:-${PANEL_PORT:-8080}}"
+export SERVER_PORT="$PORT"
+
+echo "[startup] 启动 DMP 面板: $PANEL_BIN -bind $PORT"
+nohup "$PANEL_BIN" -bind "$PORT" -dbpath "$PANEL_DIR/data" \
+    -easytier-core "$PANEL_DIR/easytier-core" \
+    -easytier-cli "$PANEL_DIR/easytier-cli" \
+    >>"$LOG_FILE" 2>&1 &
+echo $! > "$PID_FILE"
+echo "[startup] 已启动 (pid $(cat "$PID_FILE"))，日志: $LOG_FILE"
+echo "[startup] 面板地址: http://<服务器IP>:$PORT"
+PANEL_STARTUP_EOF
+    chmod 0755 "$dest"
+}
+
+install_panel() {
+    log "安装 DMP 面板到 $PANEL_DIR（面板本体 + EasyTier Hub）..."
+    mkdir -p "$PANEL_DIR"
+    local tmp="$TMP_ROOT/panel"
+    mkdir -p "$tmp"
+
+    local panel_url="${PANEL_URL:-$DEFAULT_PANEL_URL}"
+    local panel_sha="$PANEL_SHA"
+    if [[ -n "${PANEL_URL:-}" ]]; then
+        panel_sha="${PANEL_SHA256:-}"
+    else
+        panel_sha="${PANEL_SHA256:-$PANEL_SHA}"
+    fi
+    panel_download "$panel_url" "$tmp/dmp" "$panel_sha"
+    chmod 0755 "$tmp/dmp"
+    mv -f -- "$tmp/dmp" "$PANEL_DIR/dmp"
+
+    local core_url="${EASYTIER_CORE_URL:-$DEFAULT_ET_CORE_URL}"
+    local core_sha="$ET_CORE_SHA"
+    if [[ -n "${EASYTIER_CORE_URL:-}" ]]; then
+        core_sha="${EASYTIER_CORE_SHA256:-}"
+    else
+        core_sha="${EASYTIER_CORE_SHA256:-$ET_CORE_SHA}"
+    fi
+    panel_download "$core_url" "$tmp/easytier-core" "$core_sha"
+    chmod 0755 "$tmp/easytier-core"
+    mv -f -- "$tmp/easytier-core" "$PANEL_DIR/easytier-core"
+
+    local cli_url="${EASYTIER_CLI_URL:-$DEFAULT_ET_CLI_URL}"
+    local cli_sha="$ET_CLI_SHA"
+    if [[ -n "${EASYTIER_CLI_URL:-}" ]]; then
+        cli_sha="${EASYTIER_CLI_SHA256:-}"
+    else
+        cli_sha="${EASYTIER_CLI_SHA256:-$ET_CLI_SHA}"
+    fi
+    panel_download "$cli_url" "$tmp/easytier-cli" "$cli_sha"
+    chmod 0755 "$tmp/easytier-cli"
+    mv -f -- "$tmp/easytier-cli" "$PANEL_DIR/easytier-cli"
+
+    write_startup_sh
+    log "DMP 面板与 EasyTier Hub 已安装到 $PANEL_DIR"
+}
+
+print_panel_guidance() {
+    printf '\n'
+    log "===== DMP 面板部署指引 ====="
+    log "启动脚本已生成: $WORK_DIR/startup.sh"
+    log "请在容器启动脚本 start.sh 中加入一行（面板随容器自启；重复执行会自动跳过已运行的面板）:"
+    printf '    bash %s/startup.sh\n' "$WORK_DIR"
+    log "手动启动面板: bash $WORK_DIR/startup.sh"
+    log "面板日志: $PANEL_DIR/panel.log ；停止面板: kill \$(cat $PANEL_DIR/panel.pid)"
+    log "面板端口默认跟随环境变量 SERVER_PORT（未设置时使用 PANEL_PORT 或 8080）"
+    log "终端宽度太窄时可运行（把终端设为很长）: bash $SCRIPT_DIR/wide-term.sh"
+    log "==========================="
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 check_environment
 load_config
 normalize_proxy_env
 setup_mirrors
+choose_stages
 
 export HOME="$WORK_DIR"
 export TMPDIR="$WORK_DIR/.tmp"
@@ -932,14 +1135,25 @@ TMP_ROOT="$(mktemp -d "$TMPDIR/dst-install.XXXXXX")"
 
 log "环境检查通过: Debian $(. /etc/os-release; printf '%s' "${VERSION_ID:-?}") $(uname -m), root, /home/container, user container"
 
-install_tools
-prepare_i386_rootfs
-prepare_steamcmd
-install_dst
+if stage_enabled base; then
+    install_tools
+    prepare_i386_rootfs
+fi
+if stage_enabled game; then
+    prepare_steamcmd
+    install_dst
+fi
+if stage_enabled panel; then
+    install_panel
+fi
 materialize_links "$BIN_DIR"
 materialize_links "$STEAM_DIR"
 materialize_links "$DST_DIR"
 fix_ownership
+
+if stage_enabled panel; then
+    print_panel_guidance
+fi
 
 log "安装完成"
 printf '==>dmp@@ 安装完成 @@dmp<==\n'

@@ -44,3 +44,15 @@
 # DST_WIZARD_MAX_ATTEMPTS=3
 # DST_WIZARD_RECOVERY_TIMEOUT=45
 # DST_WIZARD_AUTO_EXIT=0
+
+# Install stages (comma/space separated): base=基础工具, game=游戏本体, panel=DMP面板.
+# Interactive terminal runs prompt when unset; non-interactive defaults to base,game.
+# DST_INSTALL_STAGES=base,game,panel
+
+# DMP panel download overrides (defaults: pinned QEStudio releases with SHA256 check).
+# PANEL_URL=https://github.com/QEStudio/dst-management-platform-api/releases/download/panel-dmp21/dmp-linux-amd64
+# PANEL_SHA256=2866c558b5e2fe6c59098742dcce09a30625b918cb9668780251f93962fee29f
+# EASYTIER_CORE_URL=https://github.com/QEStudio/EasyTier/releases/download/v2.7.2-dmp.2/easytier-core-linux-x86_64
+# EASYTIER_CORE_SHA256=bf71a6ce33c1ab1842ca9042a4cf034d63f36c31f485cddaae699f05b8f29b49
+# EASYTIER_CLI_URL=https://github.com/QEStudio/EasyTier/releases/download/v2.7.2-dmp.2/easytier-cli-linux-x86_64
+# EASYTIER_CLI_SHA256=92ff4f2b7450f81fb37dbe44de75474f9c26435ef8165bf0905ec663f7a2c159

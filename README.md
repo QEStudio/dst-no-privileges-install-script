@@ -33,10 +33,11 @@
    - 使用 SteamCMD 匿名安装/更新 app `343050` 到 `/home/container/dst`。
    - 从 Debian 12 `.deb` 解压 `libcurl-gnutls` 及其依赖到 `/home/container/dst/bin64/lib64`。
    - 如果存在面板释放的 `/home/container/dmp_files/luajit`，生成 LuaJIT 启动包装。
-6. **修正属主**：将 `/home/container/bin`、`steamcmd`、`dst`、CA 证书和 `.screen` 交给 `container:container`。
-7. **可选图形化向导**：设置 `DST_USE_WIZARD=1` 时先启动 `wizard/` 中的 Go + Vue 引导程序，支持服务器直连或 EasyTier 客户端出口节点下载、隐藏 Token 状态页、流量统计和失败回滚。详见 [wizard/README.md](wizard/README.md)。
+6. **修正属主**：将 `/home/container/bin`、`steamcmd`、`dst`、`dmp`、`startup.sh`、CA 证书和 `.screen` 交给 `container:container`。
+7. **可选安装 DMP 面板（panel 阶段）**：自动下载面板本体与内置 EasyTier Hub 二进制（SHA256 校验，支持 `GITHUB_MIRROR`/代理）到 `/home/container/dmp/`，并在 `/home/container/startup.sh` 生成启动脚本，安装结束时打印部署指引。详见下文「安装阶段与 DMP 面板」。
+8. **可选图形化向导**：设置 `DST_USE_WIZARD=1` 时先启动 `wizard/` 中的 Go + Vue 引导程序，支持服务器直连或 EasyTier 客户端出口节点下载、隐藏 Token 状态页、流量统计和失败回滚。详见 [wizard/README.md](wizard/README.md)。
 
-端口、启动命令、进程守护等由面板负责，本脚本不处理。
+除面板的 `startup.sh` 外，端口、进程守护等仍由面板负责，本脚本不处理。
 
 ## 使用方式
 
@@ -59,6 +60,54 @@ bash /path/to/install.sh
 ```
 
 脚本可重复执行：已存在的静态工具、i386 运行库、SteamCMD 和 DST 运行库会跳过重复准备，DST 服务端会通过 SteamCMD 校验/更新。
+
+## 安装阶段与 DMP 面板
+
+脚本启动时会引导选择安装阶段（三个阶段可自由组合）：
+
+| 阶段 | 内容 |
+| --- | --- |
+| `base` | 基础环境：`screen`/`wget`/`jq`/`curl` 静态工具 + i386 运行库 |
+| `game` | 游戏本体：SteamCMD 初始化 + DST 服务端（app 343050） |
+| `panel` | DMP 面板：面板本体 + 内置 EasyTier Hub 二进制，并生成 `startup.sh` |
+
+- **交互终端运行**：脚本会先打印阶段说明并等待输入，回车 = 全部（`base,game,panel`），也可只输入 `panel` 单独装面板。
+- **非交互运行**（管道、图形向导）：默认与旧版本一致，只装 `base,game`；需要面板时先设置环境变量或写入配置：
+
+```bash
+DST_INSTALL_STAGES=base,game,panel bash install.sh
+# 或只装面板：
+DST_INSTALL_STAGES=panel bash install.sh
+```
+
+图形化向导（`wizard/run.sh`、`DST_USE_WIZARD=1`）会透传父进程环境变量，所以运行向导前先 `export DST_INSTALL_STAGES=base,game,panel`，向导触发的安装就会同时装上面板。
+
+`panel` 阶段下载的内容（固定在 `install.sh` 顶部，带 SHA256 校验；可用 `PANEL_URL`/`PANEL_SHA256`、`EASYTIER_CORE_URL`/`EASYTIER_CORE_SHA256`、`EASYTIER_CLI_URL`/`EASYTIER_CLI_SHA256` 覆盖，见 `dst-install.conf.example`）：
+
+- 面板本体：`QEStudio/dst-management-platform-api` Release `panel-dmp21` 的 `dmp-linux-amd64` → `/home/container/dmp/dmp`
+- EasyTier Hub（魔改版，含每设备密钥设备模式，与原版协议不互通）：`QEStudio/EasyTier` Release `v2.7.2-dmp.2` 的 `easytier-core-linux-x86_64`、`easytier-cli-linux-x86_64` → `/home/container/dmp/easytier-core`、`/home/container/dmp/easytier-cli`
+
+下载先落到临时目录，校验通过后原子替换目标文件；临时目录在脚本退出时自动清理，安装目录保持干净（只有 `dmp/`、`easytier-core`、`easytier-cli` 三个二进制和运行时生成的 `data/`、`panel.log`、`panel.pid`）。
+
+安装结束会打印部署指引，并在项目目录生成 `/home/container/startup.sh`。**请在容器的 `start.sh` 中加入一行**，面板就会随容器启动：
+
+```bash
+bash /home/container/startup.sh
+```
+
+`startup.sh` 的行为：
+
+- 以 root 被 `start.sh` 拉起时自动切换到 `container` 用户运行；以普通用户执行时直接运行。
+- 设置与安装脚本一致的 `HOME`/`TMPDIR`/`PATH`/`XDG_*` 环境，工作目录为 `/home/container`。
+- 端口跟随环境变量 `SERVER_PORT`（容器平台注入的映射端口），未设置时依次使用 `PANEL_PORT`、8080。
+- 通过 `dmp/panel.pid` 防重复启动；日志写入 `dmp/panel.log`，停止面板执行 `kill $(cat /home/container/dmp/panel.pid)`。
+- 也可以随时手动执行 `bash /home/container/startup.sh` 启动面板。
+
+终端太窄导致日志折叠错位时，可以运行仓库根目录的小工具把终端设为很长（默认 2048 列）：
+
+```bash
+bash wide-term.sh        # 或自定义：bash wide-term.sh 4096
+```
 
 
 ## 代理与镜像源
@@ -132,6 +181,7 @@ bash /path/to/install.sh
 │   ├── certpreload.c                LD_PRELOAD 重定向源码
 │   └── certpreload64.so             预编译 x86_64 动态库
 ├── wizard/                          Go + Vue 图形化安装向导（EasyTier 客户端出口）
+├── wide-term.sh                     把终端宽度设为很长的2048列小工具
 ├── test/
 │   └── Dockerfile                   Debian 12 测试镜像
 ├── dst-install.conf.example         代理/镜像配置示例
@@ -151,6 +201,11 @@ bash /path/to/install.sh
 │   ├── i386-rootfs/                 SteamCMD 所需 i386 运行库与 CA
 │   └── certpreload64.so             /etc/ssl 与 /tmp/dumps 重定向
 ├── dst/                             DST 服务端（app 343050）
+├── dmp/                             DMP面板与EasyTier Hub二进制（panel阶段）
+│   ├── dmp                           面板本体
+│   ├── easytier-core / easytier-cli  EasyTier Hub 二进制
+│   └── data/                         面板运行时数据（首次启动生成）
+├── startup.sh                       面板启动脚本（需在start.sh中引用）
 ├── .screen/                         screen 会话目录
 └── .tmp/                            临时目录
 ```
@@ -195,7 +250,8 @@ USE_MOCK=1 bash test/start-wizard-docker.sh
 ## 注意事项
 
 - 脚本依赖 Debian 12 的软件包版本通配（如 `libc6_2.36-*`、`libstdc++6_12.*` 等）；若未来 Debian 12 仓库版本变化导致找不到匹配包，需更新 `install.sh` 中的正则。
-- 静态工具的下载地址与 SHA256 固定在 `install.sh` 顶部。
+- 静态工具的下载地址与 SHA256 固定在 `install.sh` 顶部；面板与 EasyTier Hub 的下载地址与 SHA256 同样固定在顶部，升级版本时需同时更新 Release 与校验值。
+- 面板阶段下载的 EasyTier 是 QEStudio 魔改版（`v2.7.2-dmp.2`，含每设备密钥设备模式），必须与该面板配套使用，不能与原版 EasyTier 互联；旧 Release `v2.7.2-dmp.1` 的 zip 不含设备模式，不要使用。
 - 不要把 SteamCMD 二进制本身打补丁来修改 `/etc/ssl` 路径，否则自更新校验会导致重复下载；本项目使用 `LD_PRELOAD` 重定向。
 - 安装产物不使用软链接或硬链接：包装脚本是独立普通文件，运行库/游戏目录中的链接会物化为真实文件，避免存储后端或同步工具导致链接失效。
 
